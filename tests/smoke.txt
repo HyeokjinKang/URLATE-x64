@@ -1,0 +1,26 @@
+wait 6000
+shot warning.png
+key 32
+wait 3000
+shot menu.png
+click 0.275 0.45
+wait 4000
+shot select.png
+stats
+key 13
+await ready 60000
+wait 1000
+shot ready.png
+stats
+click 0.5 0.5
+wait 6000
+shot play-1.png
+stats
+wait 6000
+shot play-2.png
+stats
+await score 150000
+wait 4000
+shot result.png
+stats
+quit

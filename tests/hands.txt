@@ -1,0 +1,24 @@
+wait 4500
+shot hands-warning.png
+wait 4000
+shot hands-menu.png
+wait 5000
+shot hands-select.png
+await ready 60000
+wait 1000
+shot hands-ready.png
+await playing 10000
+wait 3000
+shot hands-play.png
+wait 1500
+shot hands-moved.png
+wait 2500
+shot hands-fullscreen.png
+await paused 5000
+wait 1000
+shot hands-paused.png
+await playing 10000
+wait 1000
+shot hands-resumed.png
+stats
+quit

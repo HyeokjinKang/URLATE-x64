@@ -20,7 +20,14 @@ const patterns = [];
 for (let beat = 4; beat < 68; beat += random() < 0.3 ? 0.5 : 1) {
   const value = Math.floor(random() * 3);
   const duration = value == 2 ? between(0.5, 4) : 0;
-  patterns.push({ beat, x: between(-80, 80), y: between(-80, 80), value, direction: random() < 0.5 ? 1 : -1, duration });
+  patterns.push({
+    beat,
+    x: between(-80, 80),
+    y: between(-80, 80),
+    value,
+    direction: random() < 0.5 ? 1 : -1,
+    duration,
+  });
 }
 const bullets = [];
 for (let beat = 2; beat < 66; beat += 0.25) {
@@ -41,7 +48,18 @@ const chart = {
     { beat: 24, value: 1 },
     { beat: 28, value: 4, speed: -1, duration: 1 },
     { beat: 29.5, value: 4, speed: 2, duration: null },
-    { beat: 30, value: 5, text: "Hello", x: 0, y: 20, size: "4", weight: "700", align: "center", valign: "middle", duration: 4 },
+    {
+      beat: 30,
+      value: 5,
+      text: "Hello",
+      x: 0,
+      y: 20,
+      size: "4",
+      weight: "700",
+      align: "center",
+      valign: "middle",
+      duration: 4,
+    },
     { beat: 32, value: 2, bpm: 200, duration: 8 },
     { beat: 72, value: 6 },
   ],
@@ -89,7 +107,8 @@ const steps = [];
 let t = 0;
 for (let i = 0; i < 60; i++) {
   const moves = [];
-  for (let k = Math.floor(random() * 4); k > 0; k--) moves.push([t + random() * 20, between(-30, 30), between(-30, 30)]);
+  for (let k = Math.floor(random() * 4); k > 0; k--)
+    moves.push([t + random() * 20, between(-30, 30), between(-30, 30)]);
   moves.sort((a, b) => a[0] - b[0]);
   for (const move of moves) sweep.move(...move);
   t += i % 13 == 12 ? 150 : 8 + random() * 12;

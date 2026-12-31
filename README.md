@@ -1,0 +1,53 @@
+# URLATE for Windows
+
+A native 64-bit Windows build of the game: Rust, Direct3D 11, WASAPI and Raw Input, without a browser engine.
+It plays the same charts by the same rules as the web game and shares its accounts, records and settings.
+
+| Folder | Content                                                                                          |
+| ------ | ------------------------------------------------------------------------------------------------ |
+| `core` | Charts, judgement, score, auto play and replay log. No Windows code, tested against the web game |
+| `app`  | Window, graphics, audio, input, network and screens                                              |
+
+The editor is not part of it. Its button opens the web editor.
+
+## Build
+
+Needs [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
+
+```powershell
+cd windows
+cargo build --release --target x86_64-pc-windows-msvc
+```
+
+The game is the single file `target/x86_64-pc-windows-msvc/release/urlate.exe`. It runs on Windows 10 and 11.
+Settings, the login and downloaded songs are kept in `%LOCALAPPDATA%\URLATE`.
+
+## Keys
+
+| Key                  | Action         |
+| -------------------- | -------------- |
+| `F11`, `Alt + Enter` | Full screen    |
+| `Shift` + wheel      | Volume         |
+| `Esc`                | Pause, go back |
+
+## Options
+
+| Option                                                            | Meaning                                   |
+| ----------------------------------------------------------------- | ----------------------------------------- |
+| `--window 1280x720`                                               | Start in a window of this size            |
+| `--lang ko`                                                       | Language, `ko` or `en`                    |
+| `--data <folder>`                                                 | Folder for settings and downloads         |
+| `--warp`                                                          | Draw on the processor                     |
+| `--script <file>`                                                 | Play by a script, see `app/src/script.rs` |
+| `--site`, `--api`, `--cdn`, `--game`, `--mirai`, `--origin <url>` | Other servers, such as local ones         |
+
+## Test
+
+```powershell
+cargo test --workspace --target x86_64-pc-windows-msvc
+./tests/smoke.ps1 -Exe target/x86_64-pc-windows-msvc/release/urlate.exe
+```
+
+`smoke.ps1` plays one song by script and starts another with the real mouse and keyboard, and leaves screenshots in `smoke`.
+
+When the rules of the web game change, `core/tests/fixtures/generate.mjs` writes what the tests expect again.
