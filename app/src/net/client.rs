@@ -114,17 +114,8 @@ impl Link {
         serde_json::from_slice(&response.body).map_err(|_| NetError::BadBody)
     }
 
-    /// Send JSON and return the status and body, whatever they are.
     pub fn put_json(&self, path: &str, body: &serde_json::Value) -> Result<serde_json::Value, NetError> {
-        self.write_json("PUT", path, body)
-    }
-
-    pub fn post_json(&self, path: &str, body: &serde_json::Value) -> Result<serde_json::Value, NetError> {
-        self.write_json("POST", path, body)
-    }
-
-    fn write_json(&self, method: &str, path: &str, body: &serde_json::Value) -> Result<serde_json::Value, NetError> {
-        let response = self.call(method, path, Some(body))?;
+        let response = self.call("PUT", path, Some(body))?;
         if !response.is_ok() {
             return Err(NetError::Status(response.status));
         }
@@ -233,6 +224,15 @@ impl<T> Task<T> {
 
     pub fn is_running(&self) -> bool {
         matches!(self, Self::Running(_))
+    }
+
+    /// Block a worker until the value arrives.
+    pub fn wait(self, limit: Duration) -> Option<T> {
+        match self {
+            Self::Running(receiver) => receiver.recv_timeout(limit).ok(),
+            Self::Done(value) => Some(value),
+            Self::Gone => None,
+        }
     }
 }
 

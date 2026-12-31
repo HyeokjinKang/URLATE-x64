@@ -1,6 +1,6 @@
 //! Text shaping, glyph rasterizing and the glyph atlas.
 
-use super::canvas::{Canvas, Paint, Rect};
+use super::canvas::{Canvas, Paint};
 use super::color::Color;
 use super::dwrite::SystemFonts;
 use ab_glyph_rasterizer::{Point, Rasterizer, point};
@@ -692,27 +692,6 @@ impl Fonts {
         }
         canvas.glyphs(&quads, paint);
         width
-    }
-
-    /// Draw wrapped lines from the top of `rect` and return their height.
-    pub fn draw_paragraph(
-        &mut self,
-        canvas: &mut Canvas,
-        text: &str,
-        rect: Rect,
-        style: &Style,
-        line_height: f32,
-    ) -> f32 {
-        let lines = self.wrap(text, style, rect.w);
-        let x = match style.align {
-            Align::Left => rect.x,
-            Align::Center => rect.cx(),
-            Align::Right => rect.right(),
-        };
-        for (i, line) in lines.iter().enumerate() {
-            self.draw(canvas, line, x, rect.y + line_height * (i as f32 + 0.5), style);
-        }
-        lines.len() as f32 * line_height
     }
 }
 

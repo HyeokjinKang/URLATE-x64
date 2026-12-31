@@ -51,10 +51,6 @@ impl Outcome {
         1.0 - EASE.since(now, self.at_ms + if self.has_music { 0.0 } else { 500.0 }, 700.0)
     }
 
-    pub fn is_open(&self, now: f64) -> bool {
-        now >= self.at_ms + if self.has_music { 1000.0 } else { 2000.0 }
-    }
-
     pub fn draw(&self, game: &mut Game, setup: &Setup, credits: &Credits, album: Option<&Album>) -> Option<Choice> {
         let start = self.at_ms + if self.has_music { 0.0 } else { 1000.0 };
         let page = EASE.since(game.now, start + 1000.0, 1000.0);

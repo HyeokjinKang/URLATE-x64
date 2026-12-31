@@ -36,10 +36,6 @@ impl Library {
         self.loading = Some(client.run(|link| link.tracks()));
     }
 
-    pub fn is_loading(&self) -> bool {
-        self.loading.is_some()
-    }
-
     pub fn has_failed(&self) -> bool {
         self.has_failed
     }

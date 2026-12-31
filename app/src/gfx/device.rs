@@ -13,11 +13,9 @@ use windows::Win32::Graphics::Direct3D::{
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
-use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::core::{BOOL, Error, Interface, PCSTR, Result, s};
 
 const SHADERS: &str = include_str!("shaders.hlsl");
-const FRAME_WAIT_MS: u32 = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Driver {
@@ -451,13 +449,6 @@ impl Device {
     /// Signaled when the next frame can start. None when `present` waits instead.
     pub fn frame_handle(&self) -> Option<HANDLE> {
         (!self.waitable.is_invalid()).then_some(self.waitable)
-    }
-
-    pub fn wait_frame(&self) {
-        if let Some(handle) = self.frame_handle() {
-            // SAFETY: the handle lives as long as the device.
-            unsafe { WaitForSingleObject(handle, FRAME_WAIT_MS) };
-        }
     }
 
     /* ---- Drawing --------------------------------------------------------------- */

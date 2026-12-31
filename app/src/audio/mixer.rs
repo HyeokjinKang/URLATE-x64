@@ -240,10 +240,6 @@ impl Mixer {
         self.frame
     }
 
-    pub fn rate(&self) -> u32 {
-        self.rate
-    }
-
     /// Continue on a device that runs at another rate.
     pub fn set_rate(&mut self, rate: u32, events: &mut Vec<Event>) {
         if self.rate != rate {

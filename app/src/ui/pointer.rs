@@ -181,10 +181,6 @@ impl Ui {
         self.held == Some(id(key))
     }
 
-    pub fn is_down(&self) -> bool {
-        self.pressed.is_some()
-    }
-
     pub fn is_key(&self, vk: u16) -> bool {
         self.is_listening() && self.typed.is_none() && self.keys.iter().any(|key| key.vk == vk && !key.is_repeat)
     }
@@ -270,11 +266,6 @@ impl Ui {
 
     pub fn fade(&mut self, key: impl Hash, is_on: bool, duration: f64, ease: Ease) -> f32 {
         self.glide(key, f32::from(u8::from(is_on)), duration, ease)
-    }
-
-    /// Start a glide from another value than the one it had.
-    pub fn jump(&mut self, key: impl Hash, value: f32) {
-        self.glides.insert(id(key), Glide { from: value, to: value, start: f64::MIN });
     }
 }
 

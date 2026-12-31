@@ -4,23 +4,29 @@ mod loading;
 mod pause;
 mod result;
 
-use crate::app::{Game, Screen};
+use crate::app::{Game, Pending, Screen};
 use crate::audio::{Clip, Group, Playback, VoiceId};
 use crate::game::renderer::{Renderer, View};
 use crate::gfx::{BLACK, Rect, WHITE};
 use crate::keys;
-use crate::net::api::{DIFFICULTY_NAMES, Track};
+use crate::net::api::{DIFFICULTY_NAMES, Record, Track};
+use crate::net::client::Freshness;
+use crate::net::http::NetError;
+use crate::net::session::PlaySession;
 use crate::platform::window::{Button, Capture, Input, Pointer, Stamped};
 use crate::screens::home::{Entry, HomeScreen};
+use crate::ui::dialog::Question;
 use crate::ui::ease::{EASE, EASE_IN_OUT};
 use crate::ui::text;
 use loading::{Chart, Credits, Loading};
 use pause::{Choice, MAX_PAUSES};
 use result::Outcome;
+use serde_json::{Value, json};
 use std::sync::Arc;
 use urlate_core::autoplay::AutoPlay;
 use urlate_core::motion::Point;
 use urlate_core::play::{Key, Moment, Options, Play};
+use urlate_core::replay::ReplaySettings;
 
 /// From the click to the moment the menu can be opened, and to the first sound
 const MENU_DELAY_MS: f64 = 1000.0;
@@ -30,6 +36,8 @@ const RETRY_CLEAR_MS: f64 = 1000.0;
 /// One wheel turn counts once, however many messages it sends
 const WHEEL_INTERVAL_MS: f64 = 50.0;
 const LEAVE_FADE_MS: f32 = 300.0;
+const CLIENT: &str = concat!("windows-", env!("CARGO_PKG_VERSION"));
+const RESULT_SOUND: &str = "/tracks/result.mp3";
 
 #[derive(Debug, Clone)]
 pub struct Setup {
@@ -79,6 +87,7 @@ pub struct PlayScreen {
     since: f64,
     loading: Loading,
     credits: Credits,
+    result_sound: Pending<Arc<Clip>>,
     run: Option<Run>,
 }
 
@@ -90,6 +99,8 @@ struct Run {
     play: Play,
     auto: Option<AutoPlay>,
     voice: Option<VoiceId>,
+    /// The play as the game server follows it
+    session: Option<PlaySession>,
     shown_ms: f64,
     is_paused: bool,
     is_menu_open: bool,
@@ -105,7 +116,11 @@ impl PlayScreen {
     pub fn new(game: &Game, setup: Setup) -> Self {
         let loading = Loading::start(game, &setup);
         let credits = loading.credits(game, &setup);
-        Self { setup, since: game.now, loading, credits, run: None }
+        let result_sound = game.client.run(|link| {
+            let bytes = link.file(RESULT_SOUND, Freshness::Days(30))?;
+            Clip::decode(bytes).map(Arc::new).map_err(|_| NetError::BadBody)
+        });
+        Self { setup, since: game.now, loading, credits, result_sound, run: None }
     }
 
     fn leave(&self, game: &mut Game) -> Box<dyn Screen> {
@@ -142,14 +157,30 @@ impl Screen for PlayScreen {
         let loading_opacity =
             self.run.as_ref().map_or(1.0, |run| 1.0 - EASE.since(game.now, run.shown_ms, MENU_DELAY_MS));
         if let Some(run) = &mut self.run {
+            let had_outcome = run.outcome.is_some();
             let choice = run.frame(game, &self.setup, self.loading.album());
             if let Some(outcome) = &run.outcome {
+                if !had_outcome
+                    && !outcome.has_music
+                    && let Some(Ok(sound)) = self.result_sound.poll()
+                {
+                    game.audio.strike(sound, Group::Effect, 1.0);
+                }
                 match outcome.draw(game, &self.setup, &self.credits, self.loading.album()) {
                     Some(result::Choice::Next) => return Some(self.leave(game)),
-                    Some(result::Choice::Retry) => run.restart(game, &self.setup),
+                    Some(result::Choice::Retry) => {
+                        self.setup.best_score = self.setup.best_score.max(Some(outcome.score));
+                        run.restart(game, &self.setup);
+                    }
                     None => {}
                 }
+            } else if choice == Some(Choice::Leave) && self.setup.difficulty.is_none() {
+                ask_to_skip(game);
             } else if choice == Some(Choice::Leave) {
+                return Some(self.leave(game));
+            }
+            if game.dialog.take("skip tutorial").is_some_and(|answer| answer.button == Some(0)) {
+                game.finish_tutorial();
                 return Some(self.leave(game));
             }
             run.draw_curtain(game);
@@ -175,6 +206,16 @@ impl Screen for PlayScreen {
         }
         None
     }
+
+    fn report(&self) -> String {
+        match &self.run {
+            None if self.loading.is_ready() => "ready".to_owned(),
+            None => "loading".to_owned(),
+            Some(Run { outcome: Some(outcome), .. }) => format!("score {} rank {}", outcome.score, outcome.rank.name()),
+            Some(run) if run.is_paused => "paused".to_owned(),
+            Some(run) => format!("playing with {} misses", run.play.counts.miss),
+        }
+    }
 }
 
 impl Run {
@@ -187,6 +228,7 @@ impl Run {
             play,
             auto: setup.is_auto.then(AutoPlay::default),
             voice: None,
+            session: None,
             shown_ms: game.now,
             is_paused: false,
             is_menu_open: false,
@@ -204,6 +246,7 @@ impl Run {
             game.audio.stop(voice, 5.0);
         }
         self.play = new_play(game, setup, &self.chart);
+        self.session = None;
         self.auto = setup.is_auto.then(AutoPlay::default);
         self.renderer.reset();
         self.is_paused = false;
@@ -236,6 +279,9 @@ impl Run {
             None => {
                 let playback = Playback { rate: setup.rate, ..Playback::new(Group::Song) };
                 self.voice = Some(game.audio.play(&self.song, playback));
+                if let Some(difficulty) = setup.difficulty.filter(|_| setup.is_recorded()) {
+                    self.session = game.start_session(&setup.track.file_name, difficulty, setup.rate);
+                }
             }
         }
     }
@@ -272,6 +318,9 @@ impl Run {
         }
         if self.is_playing(game) {
             self.play.pause(now);
+            if let Some(session) = &mut self.session {
+                session.pause();
+            }
         }
         if let Some(voice) = self.voice {
             game.audio.pause(voice);
@@ -293,6 +342,9 @@ impl Run {
         }
         let now = self.moment(game, game.now);
         self.play.resume(now);
+        if let Some(session) = &mut self.session {
+            session.resume();
+        }
         self.is_paused = false;
         self.play_song(game, setup);
     }
@@ -430,6 +482,10 @@ impl Run {
                 self.finish(game, setup, playing);
             }
         }
+        if game.dialog.is_open() && !self.is_menu_open && self.is_menu_allowed(game.now) {
+            self.play.release_all(now, playing);
+            self.open_menu(game, now);
+        }
         if self.outcome.is_none() {
             let raw = if game.device.raw_input { Capture::Raw } else { Capture::Accelerated };
             game.capture = if self.is_menu_open { Capture::None } else { raw };
@@ -481,8 +537,62 @@ impl Run {
     }
 
     fn finish(&mut self, game: &mut Game, setup: &Setup, has_music: bool) {
-        self.outcome = Some(Outcome::new(&self.play, game.now, has_music, self.song.duration_ms()));
-        let _ = setup;
+        let outcome = Outcome::new(&self.play, game.now, has_music, self.song.duration_ms());
+        match setup.difficulty {
+            Some(difficulty) if !setup.is_auto => {
+                let record = Record {
+                    rank: outcome.rank.name().to_owned(),
+                    record: outcome.score as f64,
+                    medal: f64::from(outcome.counts.medal()),
+                    maxcombo: f64::from(outcome.max_combo),
+                };
+                game.library.add_record(&setup.track.file_name, difficulty, &record);
+                if game.account.is_guest() {
+                    game.library.save_local_records(game.storage());
+                } else {
+                    let record = self.record(game, setup, difficulty, &outcome);
+                    game.submit(self.session.take(), record);
+                }
+            }
+            Some(_) => {}
+            None => game.finish_tutorial(),
+        }
+        self.outcome = Some(outcome);
+    }
+
+    /// The play as the server expects it.
+    fn record(&self, game: &Game, setup: &Setup, difficulty: usize, outcome: &Outcome) -> Value {
+        let settings = ReplaySettings {
+            sound_offset: self.play.options.sound_offset,
+            display_offset: self.play.options.display_offset,
+            sens: game.device.sens,
+            input_keys: game.settings.input.keys,
+            mouse: game.settings.input.mouse,
+            raw_input: game.device.raw_input,
+            canvas_width: f64::from(game.w),
+            canvas_height: f64::from(game.h),
+            pixel_ratio: 1.0,
+            canvas_res: 100.0,
+            song_ms: self.song.duration_ms(),
+            pattern_hash: self.chart.hash.clone(),
+        };
+        let counts = &outcome.counts;
+        json!({
+            "difficultySelection": difficulty + 1,
+            "fileName": setup.track.file_name,
+            "rank": outcome.rank.name(),
+            "score": outcome.score,
+            "maxCombo": outcome.max_combo,
+            "rate": setup.rate,
+            "perfect": counts.perfect,
+            "great": counts.great,
+            "good": counts.good,
+            "bad": counts.bad,
+            "miss": counts.miss,
+            "bullet": counts.bullet,
+            "accuracy": outcome.accuracy,
+            "record": self.play.replay.to_json(CLIENT, &settings),
+        })
     }
 
     /// Black between the end of a play and its retry.
@@ -510,6 +620,16 @@ fn new_play(game: &Game, setup: &Setup, chart: &Chart) -> Play {
     let mut play = Play::new(&chart.pattern, options, game.now.to_bits());
     play.set_screen(f64::from(game.w), f64::from(game.h));
     play
+}
+
+fn ask_to_skip(game: &mut Game) {
+    let text = |key: &str| game.lang.get(key).to_owned();
+    let question = Question {
+        title: text("tutorial_skip_confirm"),
+        buttons: vec![text("tutorial_skip"), text("cancel")],
+        ..Default::default()
+    };
+    game.dialog.ask(game.now, "skip tutorial", question);
 }
 
 fn draw_prompt(game: &mut Game, opacity: f32) {

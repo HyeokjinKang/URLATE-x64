@@ -17,7 +17,6 @@ pub const Z: u16 = 0x5A;
 pub const DECIMAL: u16 = 0x6E;
 pub const F1: u16 = 0x70;
 pub const F2: u16 = 0x71;
-pub const F11: u16 = 0x7A;
 pub const PERIOD: u16 = 0xBE;
 pub const SLASH: u16 = 0xBF;
 

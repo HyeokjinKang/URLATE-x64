@@ -226,10 +226,11 @@ impl Menu {
                 None => {}
             }
         }
-        let is_new = match &game.account.user {
-            Some(user) => user.tutorial >= 3.0,
-            None => !game.device.has_seen_tutorial && !game.client.has_session(),
-        };
+        let is_new = !game.device.has_seen_tutorial
+            && match &game.account.user {
+                Some(user) => user.tutorial >= 3.0,
+                None => !game.client.has_session(),
+            };
         let is_asked = game.now - self.since > SETTLE_MS && !game.ui.is_covered();
         if is_new && is_asked && !game.dialog.is_open() {
             let question = Question {

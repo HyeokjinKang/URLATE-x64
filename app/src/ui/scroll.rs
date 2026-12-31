@@ -23,10 +23,6 @@ pub struct Look {
 }
 
 impl Scroll {
-    pub fn offset(&self) -> f32 {
-        self.offset
-    }
-
     /// Clip to the area and return the top of its content. Ends with `end`.
     pub fn begin(&mut self, canvas: &mut Canvas, ui: &mut Ui, area: Rect, content: f32) -> f32 {
         let limit = (content - area.h).max(0.0);
@@ -83,10 +79,6 @@ impl Scroll {
         } else if bottom > self.target + height {
             self.target = bottom - height;
         }
-    }
-
-    pub fn reset(&mut self) {
-        *self = Self { last_ms: self.last_ms, ..Self::default() };
     }
 }
 

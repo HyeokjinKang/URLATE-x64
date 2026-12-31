@@ -9,5 +9,10 @@
   "fullscreen": "Full screen",
   "welcome_title": "Welcome to URLATE!",
   "session_expired_title": "You were logged out",
-  "session_expired": "Your login has expired. Log in again to save your records."
+  "session_expired": "Your login has expired. Log in again to save your records.",
+  "login_title": "Log in with your browser",
+  "login_message": "Finish logging in on the page that just opened, and the game continues here.",
+  "login_open_again": "Open the page again",
+  "login_failed_title": "Could not log in",
+  "login_failed": "The server did not answer. Try again in a moment."
 }

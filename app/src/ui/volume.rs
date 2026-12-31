@@ -14,10 +14,6 @@ pub struct VolumePill {
 }
 
 impl VolumePill {
-    pub fn is_open(&self) -> bool {
-        self.touched_ms.is_some()
-    }
-
     /// Volume after one notch of the wheel.
     pub fn step(&mut self, now: f64, volume: f64, is_up: bool) -> f64 {
         self.touched_ms = Some(now);

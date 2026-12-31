@@ -14,6 +14,7 @@ mod library;
 mod music;
 mod net;
 mod numbers;
+mod online;
 mod platform;
 mod screens;
 mod script;
@@ -25,7 +26,12 @@ use app::Start;
 use args::Args;
 
 fn main() {
-    let start = Start::new(Args::parse(std::env::args().skip(1)));
+    std::panic::set_hook(Box::new(|panic| platform::alert(&format!("URLATE has stopped.\n\n{panic}"))));
+    let args = Args::parse(std::env::args().skip(1));
+    if args.data.is_none() && platform::window::raise_other() {
+        return;
+    }
+    let start = Start::new(args);
     let window = start.args.window;
     let is_fullscreen = window.is_none() && start.device.is_fullscreen;
     if let Err(error) = platform::window::run("URLATE", window, is_fullscreen, move |remote| app::run(remote, start)) {

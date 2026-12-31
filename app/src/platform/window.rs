@@ -5,18 +5,20 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::*};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+};
 use windows::Win32::Graphics::Gdi::{
     BLACK_BRUSH, ClientToScreen, GetMonitorInfoW, GetStockObject, HBRUSH, MONITOR_DEFAULTTONEAREST, MONITORINFO,
     MonitorFromWindow, ScreenToClient,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{CreateEventW, SetEvent};
+use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, SetEvent};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::Input::Ime::ImmAssociateContext;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, VIRTUAL_KEY, VK_F4, VK_LWIN, VK_RETURN, VK_RWIN,
+    ReleaseCapture, SetCapture, VIRTUAL_KEY, VK_F4, VK_F11, VK_LWIN, VK_RETURN, VK_RWIN,
 };
 use windows::Win32::UI::Input::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -189,6 +191,14 @@ impl Remote {
         // SAFETY: plain call; the window belongs to a thread that pumps messages.
         unsafe {
             let _ = ShowWindowAsync(self.hwnd(), SW_SHOW);
+        }
+    }
+
+    /// Bring the window to the front, or have its button flash where that is not allowed.
+    pub fn raise(&self) {
+        // SAFETY: plain call.
+        unsafe {
+            let _ = SetForegroundWindow(self.hwnd());
         }
     }
 
@@ -429,7 +439,7 @@ extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam:
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             let vk = VIRTUAL_KEY(wparam.0 as u16);
             let is_alt = message == WM_SYSKEYDOWN && lparam.0 & (1 << 29) != 0;
-            if is_alt && vk == VK_RETURN {
+            if is_alt && vk == VK_RETURN || !is_alt && vk == VK_F11 {
                 if lparam.0 & (1 << 30) == 0 {
                     toggle_fullscreen(window);
                 }
@@ -585,6 +595,24 @@ fn track_leave(window: HWND) {
     // SAFETY: the structure is valid for the call.
     unsafe {
         let _ = TrackMouseEvent(&mut event);
+    }
+}
+
+/// Bring the window of a game that already runs to the front. False when there is none.
+pub fn raise_other() -> bool {
+    // SAFETY: plain calls; the mutex is meant to stay open until the process ends.
+    unsafe {
+        let _ = CreateMutexW(None, false, w!("Local\\URLATE"));
+        if GetLastError() != ERROR_ALREADY_EXISTS {
+            return false;
+        }
+        if let Ok(window) = FindWindowW(w!("URLATE"), None) {
+            if IsIconic(window).as_bool() {
+                let _ = ShowWindowAsync(window, SW_RESTORE);
+            }
+            let _ = SetForegroundWindow(window);
+        }
+        true
     }
 }
 

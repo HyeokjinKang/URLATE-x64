@@ -39,11 +39,6 @@ impl Pictures {
         self.find(client, picture, Some(look))
     }
 
-    /// Whether the picture has arrived or will not come.
-    pub fn is_settled(&self, picture: &Picture) -> bool {
-        self.entries.get(&(picture.clone(), None)).is_some_and(|entry| !entry.task.is_running())
-    }
-
     fn find(&mut self, client: &Client, picture: &Picture, look: Option<Look>) -> Option<Arc<Texture>> {
         self.clock += 1;
         let look_key = look.map(|look| {

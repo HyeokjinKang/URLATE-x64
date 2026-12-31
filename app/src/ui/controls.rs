@@ -28,7 +28,6 @@ pub struct At {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    Plain,
     /// With an arrow, for buttons that open a page
     Arrow,
     Danger,

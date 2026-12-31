@@ -10,6 +10,7 @@ use crate::lang::{Lang, Language};
 use crate::library::Library;
 use crate::music::Music;
 use crate::net::client::{Client, Task};
+use crate::online::Online;
 use crate::platform::clock;
 use crate::platform::storage::Storage;
 use crate::platform::window::{Capture, Input, Pointer, Remote, Stamped};
@@ -17,6 +18,7 @@ use crate::screens::intro::IntroScreen;
 use crate::script::{Command, Script};
 use crate::settings::{self, Settings};
 use crate::sounds::Sounds;
+use crate::ui::achievements::Achievements;
 use crate::ui::art::Art;
 use crate::ui::dialog::Dialog;
 use crate::ui::pictures::Pictures;
@@ -46,6 +48,11 @@ pub trait Screen {
 
     /// Draw a frame, and return the screen that follows when this one is over.
     fn frame(&mut self, game: &mut Game) -> Option<Box<dyn Screen>>;
+
+    /// What a script prints about the screen.
+    fn report(&self) -> String {
+        "menu".to_owned()
+    }
 }
 
 /// Lengths of the style sheets in px of the window.
@@ -86,11 +93,13 @@ pub struct Game {
     pub lang: Lang,
     pub client: Client,
     pub account: Account,
+    pub online: Online,
     pub library: Library,
     pub settings: Settings,
     pub device: settings::Device,
     pub select: settings::Select,
     pub toasts: Toasts,
+    pub achievements: Achievements,
     pub popup: Popup,
     pub dialog: Dialog,
     pub volume: VolumePill,
@@ -113,6 +122,11 @@ impl Game {
 
     pub fn toggle_fullscreen(&mut self) {
         self.remote.toggle_fullscreen();
+    }
+
+    /// Bring the window to the front.
+    pub fn raise(&self) {
+        self.remote.raise();
     }
 
     pub fn use_language(&mut self, language: Language) {
@@ -182,8 +196,12 @@ impl Game {
         if self.library.update() {
             self.library.sort(self.select.sort, self.select.difficulty_selection);
         }
+        self.update_online();
         match self.account.update(&self.client) {
-            Some(News::Arrived | News::Failed) => self.use_account(),
+            Some(News::Arrived | News::Failed) => {
+                self.use_account();
+                self.connect();
+            }
             Some(News::Expired) => {
                 self.library.open_local_records(&self.client.link().storage);
                 let (title, message) = (self.lang.get("session_expired_title"), self.lang.get("session_expired"));
@@ -210,14 +228,6 @@ impl Game {
         }
         self.library.forget_board();
     }
-
-    pub fn sign_out(&mut self) {
-        self.account.sign_out(&self.client);
-        self.library.forget_board();
-        self.library.open_local_records(&self.client.link().storage);
-    }
-
-    pub fn sign_in(&mut self) {}
 
     /// Remember that the tutorial was played or declined.
     pub fn finish_tutorial(&mut self) {
@@ -251,6 +261,7 @@ impl Game {
             self.apply_volume();
             self.save_soon();
         }
+        Achievements::draw(self);
         self.toasts.draw(&mut self.canvas, &mut self.fonts, &mut self.ui, size);
     }
 }
@@ -332,11 +343,13 @@ impl App {
             lang: Lang::new(language),
             client,
             account: Account::default(),
+            online: Online::default(),
             library: Library::default(),
             settings,
             device: local,
             select,
             toasts: Toasts::default(),
+            achievements: Achievements::default(),
             popup: Popup::default(),
             dialog: Dialog::default(),
             volume: VolumePill::default(),
@@ -407,7 +420,7 @@ impl App {
         for input in inputs {
             self.on_input(&input);
         }
-        while let Some(command) = self.script.next(self.game.now) {
+        while let Some(command) = self.script.next(self.game.now, || self.screen.report()) {
             let at_ms = self.game.now;
             match command {
                 Command::Input(input) => self.on_input(&Stamped { at_ms, input }),
@@ -420,14 +433,15 @@ impl App {
                     self.frame();
                 }
                 Command::Stats => println!(
-                    "{} fps on {}, audio {} at {:.1} ms",
+                    "{}, {} fps on {}, audio {} at {:.1} ms",
+                    self.screen.report(),
                     self.game.fps,
                     self.device.adapter,
                     if self.game.audio.is_silent() { "off" } else { "on" },
                     self.game.audio.latency_ms(),
                 ),
                 Command::Quit => self.game.is_quitting = true,
-                Command::Wait(_) => {}
+                Command::Wait(_) | Command::Await(..) => {}
             }
         }
     }

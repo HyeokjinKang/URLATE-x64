@@ -1,5 +1,6 @@
 //! Shared pieces of the screens.
 
+pub mod achievements;
 pub mod art;
 pub mod backdrop;
 pub mod controls;

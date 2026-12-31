@@ -182,7 +182,8 @@ impl Dialog {
         }
         canvas.restore();
 
-        if !is_closing {
+        let is_new = ui.now <= open.opened_ms;
+        if !is_closing && !is_new {
             if ui.is_key(keys::ENTER) && !question.buttons.is_empty() && !question.is_waiting {
                 button = Some(Some(0));
             } else if ui.is_key(keys::ESCAPE) || (ui.is_clicked_outside(rect) && !question.is_waiting) {

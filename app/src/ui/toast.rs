@@ -29,7 +29,6 @@ impl Kind {
 }
 
 struct Toast {
-    id: u64,
     kind: Kind,
     title: String,
     message: String,
@@ -42,14 +41,11 @@ struct Toast {
 #[derive(Default)]
 pub struct Toasts {
     toasts: Vec<Toast>,
-    next_id: u64,
 }
 
 impl Toasts {
     pub fn show(&mut self, now: f64, kind: Kind, title: &str, message: &str, life_ms: Option<f64>) {
-        self.next_id += 1;
         self.toasts.push(Toast {
-            id: self.next_id,
             kind,
             title: title.to_owned(),
             message: message.to_owned(),

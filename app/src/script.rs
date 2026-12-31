@@ -1,6 +1,6 @@
 //! Self test: a text file with one command per line that drives the game without a player.
 //!
-//! `wait <ms>`, `key <vk>`, `down <vk>`, `up <vk>`, `at <x> <y>` and `click <x> <y>` in shares of the
+//! `wait <ms>`, `await <screen> <ms>`, `key <vk>`, `down <vk>`, `up <vk>`, `at <x> <y>` and `click <x> <y>` in shares of the
 //! window, `press` and `release` for the left button, `move <x> <y>` for the captured mouse, `wheel <notches>`,
 //! `shot <file>`, `stats`, `quit`
 
@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Wait(f64),
+    /// What the report of the screen starts with, and the longest time until then
+    Await(String, f64),
     Input(Input),
     /// Pointer position in shares of the window
     At(f32, f32),
@@ -23,6 +25,7 @@ pub enum Command {
 pub struct Script {
     commands: VecDeque<Command>,
     until: f64,
+    limit: Option<f64>,
 }
 
 impl Script {
@@ -45,6 +48,7 @@ impl Script {
             let button = |is_down| Command::Input(Input::Button { button: Button::Left, is_down });
             match name {
                 "wait" => commands.push_back(Command::Wait(number(0))),
+                "await" => commands.extend(rest.first().map(|word| Command::Await(word.to_string(), number(1)))),
                 "key" => commands.extend([key(true), Command::Wait(30.0), key(false)]),
                 "down" => commands.push_back(key(true)),
                 "up" => commands.push_back(key(false)),
@@ -66,12 +70,23 @@ impl Script {
                 _ => {}
             }
         }
-        Self { commands, until: 0.0 }
+        Self { commands, ..Self::default() }
     }
 
-    /// Next command that is due.
-    pub fn next(&mut self, now: f64) -> Option<Command> {
+    /// Next command that is due. Gives up when the screen it waits for does not come.
+    pub fn next(&mut self, now: f64, report: impl FnOnce() -> String) -> Option<Command> {
         if now < self.until {
+            return None;
+        }
+        if let Some(Command::Await(screen, ms)) = self.commands.front() {
+            let limit = *self.limit.get_or_insert(now + ms);
+            if report().starts_with(screen) {
+                self.commands.pop_front();
+                self.limit = None;
+            } else if now >= limit {
+                println!("no {screen}");
+                return Some(Command::Quit);
+            }
             return None;
         }
         match self.commands.pop_front()? {
@@ -91,10 +106,21 @@ mod tests {
     #[test]
     fn runs_in_order() {
         let mut script = Script::parse("at 0.5 0.25\nwait 100\n\nkey 0x0D\nquit");
-        assert_eq!(script.next(0.0), Some(Command::At(0.5, 0.25)));
-        assert_eq!(script.next(0.0), None);
-        assert_eq!(script.next(99.0), None);
+        let mut next = |now| script.next(now, String::new);
+        assert_eq!(next(0.0), Some(Command::At(0.5, 0.25)));
+        assert_eq!(next(0.0), None);
+        assert_eq!(next(99.0), None);
         let down = Command::Input(Input::Key { vk: 13, is_down: true, is_repeat: false });
-        assert_eq!(script.next(100.0), Some(down));
+        assert_eq!(next(100.0), Some(down));
+    }
+
+    #[test]
+    fn waits_for_a_screen() {
+        let mut script = Script::parse("await ready 50\nstats\nawait score 50\nstats");
+        assert_eq!(script.next(0.0, || "loading".into()), None);
+        assert_eq!(script.next(40.0, || "ready".into()), None);
+        assert_eq!(script.next(40.0, || "ready".into()), Some(Command::Stats));
+        assert_eq!(script.next(100.0, || "playing".into()), None);
+        assert_eq!(script.next(150.0, || "playing".into()), Some(Command::Quit));
     }
 }
