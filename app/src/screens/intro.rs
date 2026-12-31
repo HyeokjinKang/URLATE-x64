@@ -75,7 +75,7 @@ impl IntroScreen {
                     game.canvas.image_cover(&frame, full, 0.0, WHITE);
                 }
             }
-            Stage::Logo => draw_logo(game, full),
+            Stage::Logo => draw_logo(game),
         }
     }
 
@@ -108,8 +108,8 @@ impl IntroScreen {
     }
 }
 
-fn draw_logo(game: &mut Game, full: Rect) {
-    game.canvas.rect(full, WHITE);
+pub(super) fn draw_logo(game: &mut Game) {
+    let full = Rect::new(0.0, 0.0, game.w, game.h);
     let background = game.art.image("backgrounds/loading");
     game.canvas.image_cover(&background, full, 0.0, WHITE);
     let logo = game.art.image("brand/logo-lite-mark");
@@ -123,6 +123,7 @@ impl Screen for IntroScreen {
         let elapsed = game.now - self.since;
         let is_ready = self.stage != Stage::Warning || self.is_loaded(game) && elapsed >= READING_MS;
         if self.stage == Stage::Logo && elapsed >= LOGO_MS {
+            draw_logo(game);
             return Some(Box::new(HomeScreen::new(game, Entry::Start)));
         }
         let is_skipped = is_ready && (game.ui.is_clicked(full) || !game.ui.keys.is_empty());

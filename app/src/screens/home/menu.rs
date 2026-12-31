@@ -19,6 +19,8 @@ use crate::ui::dialog::Question;
 use crate::ui::ease::{EASE, Ease};
 use crate::ui::{heading, text};
 
+/// From the opening of the menu until its entries appear
+pub const APPEAR_DELAY_MS: f64 = 500.0;
 const SETTLE_MS: f64 = 1000.0;
 const NAME_EASE: Ease = Ease(0.25, 1.0, 0.5, 1.0);
 const GRAY: Color = Color::rgb(0xBBBBBB);
@@ -59,7 +61,8 @@ impl Menu {
         let background = game.art.image("backgrounds/main");
         game.canvas.image_cover(&background, full, 0.0, WHITE);
 
-        let shown = if self.entry == Entry::Start { EASE.since(game.now, self.since, SETTLE_MS) } else { 1.0 };
+        let appears_ms = self.since + APPEAR_DELAY_MS;
+        let shown = if self.entry == Entry::Start { EASE.since(game.now, appears_ms, SETTLE_MS) } else { 1.0 };
         let mut go = self.entries(game, shown);
         game.canvas.save();
         game.canvas.fade(shown);
@@ -242,7 +245,7 @@ impl Menu {
                 Some(user) => user.tutorial >= 3.0,
                 None => !game.client.has_session(),
             };
-        let is_asked = game.now - self.since > SETTLE_MS && !game.ui.is_covered();
+        let is_asked = game.now - self.since > APPEAR_DELAY_MS + SETTLE_MS && !game.ui.is_covered();
         if is_new && is_asked && !game.dialog.is_open() {
             let question = Question {
                 title: game.lang.get("welcome_title").to_owned(),
