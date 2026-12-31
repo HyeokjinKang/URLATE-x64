@@ -119,7 +119,7 @@ impl Select {
     fn play(&mut self, game: &mut Game) {
         let Some(track) = game.library.find(&game.select.song_name).cloned() else { return };
         let difficulty = game.select.difficulty_selection;
-        if track.difficulty[difficulty] == 0 {
+        if !track.has_pattern(difficulty) {
             let (title, message) = (track.name.clone(), game.lang.get("not_available").to_owned());
             game.dialog.tell(game.now, &title, &message);
             return;
@@ -429,30 +429,36 @@ impl Select {
             let hover = game.ui.fade(("song", i), is_hot, 200.0, EASE);
             rect.h += u.vh(1.0) * hover;
             y = rect.bottom();
+            let is_selected = selected == Some(i);
+            let track = &game.library.tracks[i];
+            let opacity = match (track.has_pattern(difficulty), is_selected) {
+                (true, _) => 1.0,
+                (false, true) => 0.5,
+                (false, false) => 0.35,
+            };
+            let ink = WHITE.alpha(game.ui.glide(("song ink", &track.file_name), opacity, 200.0, EASE));
             if !is_near {
                 continue;
             }
-            let is_selected = selected == Some(i);
             let glow = if is_selected { 0.5 } else { 0.1 * hover };
             if glow > 0.0 {
                 let line = [rect.x + rect.w * 0.3, 0.0, rect.right(), 0.0];
                 game.canvas.rect(rect, Paint::Linear(line, vec![(0.0, WHITE.alpha(0.0)), (1.0, WHITE.alpha(glow))]));
             }
-            let track = &game.library.tracks[i];
             let (title, artist) = (track.title(is_original).to_owned(), track.producer.clone());
             let rank = game.library.record(&track.file_name, difficulty).map_or("?", |record| record.rank.as_str());
             let rank = if rank.is_empty() { "?" } else { rank }.to_owned();
-            let ink = rank_color(&rank);
-            game.write(&rank, rect.right() - u.vw(2.5), rect.cy(), &heading(800, u.vh(5.0), ink).center());
+            let style = heading(800, u.vh(5.0), rank_color(&rank)).center();
+            game.write(&rank, rect.right() - u.vw(2.5), rect.cy(), &style);
             let right = rect.right() - u.vw(5.0);
             let room = rect.w - u.vw(6.0);
-            let style = heading(if is_selected { 800 } else { 300 }, u.vh(3.5), WHITE).right();
+            let style = heading(if is_selected { 800 } else { 300 }, u.vh(3.5), ink).right();
             let title = game.fonts.ellipsize(&title, &style, room);
             if is_selected {
                 game.write(&title, right, rect.cy(), &style);
             } else {
                 game.write(&title, right, rect.cy() - u.vh(1.5), &style);
-                let style = heading(600, u.vh(2.5), WHITE).right();
+                let style = heading(600, u.vh(2.5), ink).right();
                 let artist = game.fonts.ellipsize(&artist, &style, room);
                 game.write(&artist, right, rect.cy() + u.vh(2.1), &style);
             }

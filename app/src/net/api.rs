@@ -65,6 +65,10 @@ impl Track {
     pub fn title(&self, uses_original: bool) -> &str {
         if uses_original && !self.original_name.is_empty() { &self.original_name } else { &self.name }
     }
+
+    pub fn has_pattern(&self, difficulty: usize) -> bool {
+        self.difficulty[difficulty] != 0
+    }
 }
 
 /// Figures of a track, per difficulty.
