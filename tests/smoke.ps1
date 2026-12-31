@@ -17,7 +17,6 @@ Add-Type -Namespace Smoke -Name User -MemberDefinition @"
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string name, string title);
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr window, ref Point point);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, int[] rect);
-    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, int data, UIntPtr extra);
@@ -67,7 +66,13 @@ function Save-Desktop([string] $Name) {
 
 function Wait-Shot($Game, [string] $Name) {
     $file = Join-Path $Out "hands-$Name.png"
+    $limit = (Get-Date).AddSeconds(90)
     while (-not (Test-Path $file)) {
+        if ((Get-Date) -gt $limit) {
+            Save-Desktop "stuck"
+            $Game.Kill()
+            throw "The game did not get to $Name"
+        }
         if ($Game.HasExited) { throw "The game ended before $Name" }
         Start-Sleep -Milliseconds 50
     }
@@ -86,9 +91,9 @@ function Send-Click {
 }
 
 function Move-To([double] $X, [double] $Y) {
-    $window = [Smoke.User]::FindWindowW("URLATE", $null)
+    $window = [Smoke.User]::FindWindowW("URLATE", [NullString]::Value)
     $rect = [int[]]::new(4)
-    [Smoke.User]::GetClientRect($window, $rect) | Out-Null
+    if (-not [Smoke.User]::GetClientRect($window, $rect)) { throw "The window is gone" }
     $point = [Smoke.User+Point]@{ X = [int]($rect[2] * $X); Y = [int]($rect[3] * $Y) }
     [Smoke.User]::ClientToScreen($window, [ref] $point) | Out-Null
     [Smoke.User]::SetCursorPos($point.X, $point.Y) | Out-Null

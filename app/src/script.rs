@@ -85,6 +85,7 @@ impl Script {
                 self.limit = None;
             } else if now >= limit {
                 println!("no {screen}");
+                self.commands.clear();
                 return Some(Command::Quit);
             }
             return None;
@@ -122,5 +123,6 @@ mod tests {
         assert_eq!(script.next(40.0, || "ready".into()), Some(Command::Stats));
         assert_eq!(script.next(100.0, || "playing".into()), None);
         assert_eq!(script.next(150.0, || "playing".into()), Some(Command::Quit));
+        assert_eq!(script.next(150.0, || "playing".into()), None);
     }
 }
