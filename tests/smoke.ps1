@@ -34,9 +34,9 @@ Write-Host "$($version.ProductName) $($version.ProductVersion), x86-64, $($bytes
 
 # ---- Helpers -----------------------------------------------------------------
 
-function Start-Game([string] $Script, [bool] $IsAuto) {
+function Start-Game([string] $Script, [string] $Song, [bool] $IsAuto) {
     New-Item -ItemType Directory -Force $Data | Out-Null
-    @{ songName = "yeah"; autoPlay = $IsAuto } | ConvertTo-Json | Set-Content (Join-Path $Data "select.json")
+    @{ songName = $Song; autoPlay = $IsAuto } | ConvertTo-Json | Set-Content (Join-Path $Data "select.json")
     @{ hasSeenTutorial = $true } | ConvertTo-Json | Set-Content (Join-Path $Data "device.json")
     $options = "--warp", "--window", "1280x720", "--lang", "ko", "--data", "`"$Data`"", "--script", "`"$Scripts\$Script.txt`""
     $log = Join-Path $Out $Script
@@ -102,13 +102,13 @@ function Move-To([double] $X, [double] $Y) {
 
 # ---- By script ---------------------------------------------------------------
 
-$game = Start-Game "smoke" $true
+$game = Start-Game "smoke" "yeah" $true
 $log = Wait-Game $game "smoke" 300
 if (-not ($log -match "rank SS")) { throw "The auto play was not perfect" }
 
 # ---- By hand -----------------------------------------------------------------
 
-$game = Start-Game "hands" $false
+$game = Start-Game "hands" "aimai" $false
 Wait-Shot $game "warning"
 Save-Desktop "warning"
 Send-Key 0x20
