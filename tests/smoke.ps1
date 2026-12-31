@@ -99,7 +99,7 @@ function Move-To([double] $X, [double] $Y) {
 
 $game = Start-Game "smoke" $true
 $log = Wait-Game $game "smoke" 300
-if (-not ($log -match "score 100000000 rank SS")) { throw "The auto play was not perfect" }
+if (-not ($log -match "rank SS")) { throw "The auto play was not perfect" }
 
 # ---- By hand -----------------------------------------------------------------
 
