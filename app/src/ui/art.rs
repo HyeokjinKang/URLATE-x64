@@ -1,0 +1,177 @@
+//! Pictures shipped with the game: images decoded in the background and icons drawn at the size they are shown.
+
+use crate::gfx::Texture;
+use resvg::{tiny_skia, usvg};
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+
+macro_rules! images {
+    ($($name:literal),* $(,)?) => {
+        const IMAGES: &[(&str, &[u8])] =
+            &[$(($name, include_bytes!(concat!("../../../../public/images/", $name, ".webp")))),*];
+    };
+}
+
+macro_rules! icons {
+    ($($name:literal),* $(,)?) => {
+        const ICONS: &[(&str, &[u8])] =
+            &[$(($name, include_bytes!(concat!("../../../../public/images/icons/", $name, ".svg")))),*];
+    };
+}
+
+images![
+    "backgrounds/main",
+    "backgrounds/decorations",
+    "backgrounds/decorations-option",
+    "backgrounds/decorations-advanced",
+    "brand/logo-lite-mark",
+    "brand/logo-transparent",
+    "nav/play",
+    "nav/play-active",
+    "nav/editor",
+    "nav/editor-active",
+    "nav/rank",
+    "nav/rank-active",
+    "nav/info",
+    "nav/info-active",
+    "ranks/ss",
+    "ranks/ss-back",
+    "ranks/s",
+    "ranks/s-back",
+    "ranks/a",
+    "ranks/a-back",
+    "ranks/b",
+    "ranks/b-back",
+    "ranks/c",
+    "ranks/c-back",
+    "ranks/f",
+    "ranks/f-back",
+    "credits/alkmerlin",
+    "credits/altari",
+    "credits/coupy",
+    "credits/geoplex",
+    "credits/greenstar",
+    "credits/hanukoon",
+    "credits/kiwiyou",
+    "credits/ranol",
+    "credits/sihyeon",
+];
+
+icons![
+    "ap",
+    "auto",
+    "clear",
+    "fc",
+    "github",
+    "info-circle",
+    "medal",
+    "medal-solid",
+    "minus",
+    "nav-arrow-down",
+    "nav-arrow-down-solid",
+    "nav-arrow-left",
+    "next",
+    "pause-solid",
+    "play-auto",
+    "play-solid",
+    "plus",
+    "question-mark",
+    "quote",
+    "rate",
+    "recent",
+    "retry",
+    "settings",
+    "star",
+    "web",
+    "x",
+];
+
+const DECODERS: usize = 4;
+
+pub struct Art {
+    images: HashMap<&'static str, Arc<Texture>>,
+    incoming: Receiver<(&'static str, Texture)>,
+    icons: HashMap<(&'static str, u32, bool), Arc<Texture>>,
+    blank: Arc<Texture>,
+}
+
+impl Art {
+    pub fn new() -> Self {
+        let (sender, incoming) = channel();
+        let queue = Arc::new(Mutex::new(IMAGES.iter()));
+        for _ in 0..DECODERS {
+            let (sender, queue) = (sender.clone(), queue.clone());
+            std::thread::spawn(move || {
+                loop {
+                    let next = queue.lock().ok().and_then(|mut queue| queue.next());
+                    let Some((name, bytes)) = next else { return };
+                    if let Ok(texture) = Texture::decode(bytes) {
+                        let _ = sender.send((*name, texture));
+                    }
+                }
+            });
+        }
+        Self {
+            images: HashMap::new(),
+            incoming,
+            icons: HashMap::new(),
+            blank: Arc::new(Texture::from_premultiplied(1, 1, vec![0; 4])),
+        }
+    }
+
+    pub fn is_ready(&mut self) -> bool {
+        self.update();
+        self.images.len() == IMAGES.len()
+    }
+
+    fn update(&mut self) {
+        for (name, texture) in self.incoming.try_iter() {
+            self.images.insert(name, Arc::new(texture));
+        }
+    }
+
+    /// An image, or a transparent one while it is being decoded.
+    pub fn image(&mut self, name: &str) -> Arc<Texture> {
+        if !self.images.contains_key(name) {
+            self.update();
+        }
+        self.images.get(name).unwrap_or(&self.blank).clone()
+    }
+
+    /// An icon as a white shape that is tinted when drawn.
+    pub fn icon(&mut self, name: &'static str, height: f32) -> Arc<Texture> {
+        self.svg(name, height, true)
+    }
+
+    /// An icon in its own colors.
+    pub fn colored(&mut self, name: &'static str, height: f32) -> Arc<Texture> {
+        self.svg(name, height, false)
+    }
+
+    fn svg(&mut self, name: &'static str, height: f32, is_mask: bool) -> Arc<Texture> {
+        let size = height.round().clamp(1.0, 1024.0) as u32;
+        if let Some(icon) = self.icons.get(&(name, size, is_mask)) {
+            return icon.clone();
+        }
+        let bytes = ICONS.iter().find(|(icon, _)| *icon == name).map(|(_, bytes)| *bytes);
+        let icon = bytes.and_then(|bytes| render(bytes, size, is_mask)).map_or(self.blank.clone(), Arc::new);
+        self.icons.insert((name, size, is_mask), icon.clone());
+        icon
+    }
+}
+
+fn render(svg: &[u8], height: u32, is_mask: bool) -> Option<Texture> {
+    let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).ok()?;
+    let scale = height as f32 / tree.size().height();
+    let width = (tree.size().width() * scale).ceil().max(1.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    let mut pixels = pixmap.take();
+    if is_mask {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            *pixel = [pixel[3]; 4];
+        }
+    }
+    Some(Texture::from_premultiplied(width, height, pixels))
+}

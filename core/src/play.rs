@@ -54,6 +54,7 @@ pub struct Options {
     /// Added to the offset of the chart, in ms
     pub sound_offset: f64,
     pub display_offset: f64,
+    /// 0: never
     pub combo_alert_every: u32,
     /// Best score so far, to announce a new record. None when the play is not recorded.
     pub best_score: Option<i64>,
@@ -438,7 +439,8 @@ impl Play {
         if judge == Judge::Bad {
             self.combo = 0;
         }
-        if self.combo != 0 && self.combo.is_multiple_of(self.options.combo_alert_every.max(1)) {
+        let every = self.options.combo_alert_every;
+        if every != 0 && self.combo != 0 && self.combo.is_multiple_of(every) {
             self.combo_alert = Some((self.combo, now.wall_ms));
         }
     }
