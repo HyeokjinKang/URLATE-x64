@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 40
     env:
       TARGET: x86_64-pc-windows-msvc
+      # A pull request is only checked, the rest also makes the game to hand out
+      IS_CHECK: ${{ github.event_name == 'pull_request' }}
 
     steps:
       - name: Checkout
@@ -43,13 +45,17 @@ jobs:
         run: cargo test --workspace --locked --target $env:TARGET
 
       - name: Build
-        run: cargo build --release --locked --target $env:TARGET
+        run: cargo build --locked --target $env:TARGET ${{ env.IS_CHECK == 'false' && '--release' || '' }}
 
       - name: Play
         timeout-minutes: 15
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          ./tests/smoke.ps1 -Exe target/$env:TARGET/release/urlate.exe -Out smoke
+          if ($env:IS_CHECK -eq "true") {
+            ./tests/smoke.ps1 -Exe target/$env:TARGET/debug/urlate.exe -Out smoke -SkipSong
+          } else {
+            ./tests/smoke.ps1 -Exe target/$env:TARGET/release/urlate.exe -Out smoke
+          }
 
       - name: Upload screenshots
         if: always()
@@ -60,6 +66,7 @@ jobs:
           retention-days: 14
 
       - name: Upload game
+        if: env.IS_CHECK == 'false'
         uses: actions/upload-artifact@v7
         with:
           name: urlate-windows-x64

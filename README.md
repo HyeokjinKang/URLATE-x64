@@ -49,7 +49,8 @@ cargo test --workspace --target x86_64-pc-windows-msvc
 ./tests/smoke.ps1 -Exe target/x86_64-pc-windows-msvc/release/urlate.exe
 ```
 
-`smoke.ps1` plays one song by script and starts another with the real mouse and keyboard, and leaves screenshots in `smoke`.
+`smoke.ps1` plays one song by script and starts another with the real mouse and keyboard, and leaves screenshots in `smoke`. `-SkipSong` leaves out the first, which takes two minutes.
+Pull requests are checked with a debug build and `-SkipSong`. A push to `main`, or a run of the `Windows` workflow by hand, does all of it and keeps `urlate.exe`.
 
 ## Following the web game
 
