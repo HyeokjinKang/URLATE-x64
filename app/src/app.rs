@@ -39,6 +39,10 @@ const SAVE_DELAY_MS: f64 = 1000.0;
 /// Shortest time between frames without vertical sync
 const FRAME_LIMIT_MS: f64 = 1.0;
 const FPS_INTERVAL_MS: f64 = 500.0;
+/// Longest wait for the graphics driver to take another frame
+const FRAME_WAIT_MS: u32 = 1000;
+/// Without a finished frame for this long, none is left in the queue
+const QUEUE_WAIT_MS: u32 = 50;
 /// Longest wait for unsent data after the window was closed
 const QUIT_WAIT: Duration = Duration::from_secs(5);
 
@@ -279,6 +283,10 @@ struct App {
     last_frame_ms: f64,
     frames: u32,
     frames_since: f64,
+    /// Longest time between frames since the last report
+    longest_ms: f64,
+    /// A frame was drawn before the driver was ready for it
+    is_queue_deep: bool,
     has_shown: bool,
     /// File for a picture of the next frame
     shot: Option<PathBuf>,
@@ -377,6 +385,8 @@ impl App {
             last_frame_ms: 0.0,
             frames: 0,
             frames_since: 0.0,
+            longest_ms: 0.0,
+            is_queue_deep: false,
             has_shown: false,
             shot: None,
         })
@@ -409,9 +419,19 @@ impl App {
             wait_for(&[wake], 1);
             return false;
         }
-        match self.device.frame_handle() {
-            Some(frame) => wait_for(&[frame, wake], 100) != Some(1),
-            None => true,
+        let Some(frame) = self.device.frame_handle() else { return true };
+        match wait_for(&[frame, wake], FRAME_WAIT_MS) {
+            Some(0) => {
+                if std::mem::take(&mut self.is_queue_deep) {
+                    while wait_for(&[frame], QUEUE_WAIT_MS).is_some() {}
+                }
+                true
+            }
+            Some(_) => false,
+            None => {
+                self.is_queue_deep = true;
+                true
+            }
         }
     }
 
@@ -420,7 +440,9 @@ impl App {
         for input in inputs {
             self.on_input(&input);
         }
-        while let Some(command) = self.script.next(self.game.now, || self.screen.report()) {
+        while self.shot.is_none()
+            && let Some(command) = self.script.next(self.game.now, || self.screen.report())
+        {
             let at_ms = self.game.now;
             match command {
                 Command::Input(input) => self.on_input(&Stamped { at_ms, input }),
@@ -428,14 +450,12 @@ impl App {
                     let input = Input::Pointer { x: x * self.game.w, y: y * self.game.h };
                     self.on_input(&Stamped { at_ms, input });
                 }
-                Command::Shot(path) => {
-                    self.shot = Some(path);
-                    self.frame();
-                }
+                Command::Shot(path) => self.shot = Some(path),
                 Command::Stats => println!(
-                    "{}, {} fps on {}, audio {} at {:.1} ms",
+                    "{}, {} fps with up to {:.0} ms between frames on {}, audio {} at {:.1} ms",
                     self.screen.report(),
                     self.game.fps,
+                    std::mem::take(&mut self.longest_ms),
                     self.device.adapter,
                     if self.game.audio.is_silent() { "off" } else { "on" },
                     self.game.audio.latency_ms(),
@@ -466,6 +486,7 @@ impl App {
         (game.w, game.h) = (self.size.0 as f32, self.size.1 as f32);
         game.u = Units { w: game.w, h: game.h };
         game.now = clock::now_ms();
+        self.longest_ms = self.longest_ms.max(game.now - self.last_frame_ms);
         self.last_frame_ms = game.now;
         self.frames += 1;
         let elapsed = game.now - self.frames_since;

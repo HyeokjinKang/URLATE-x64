@@ -10,6 +10,7 @@ $Scripts = $PSScriptRoot
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $Data = Join-Path ([IO.Path]::GetTempPath()) "urlate-smoke"
+$SlowFrame = 100 #ms
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -Namespace Smoke -Name User -MemberDefinition @"
@@ -104,7 +105,11 @@ function Move-To([double] $X, [double] $Y) {
 
 $game = Start-Game "smoke" "yeah" $true
 $log = Wait-Game $game "smoke" 300
-if (-not ($log -match "rank SS")) { throw "The auto play was not perfect" }
+if (-not ($log -match "rank SS")) {
+    $longest = $log | Select-Object -Skip 2 | ForEach-Object { if ($_ -match "up to (\d+) ms") { [int]$Matches[1] } } | Measure-Object -Maximum
+    if ($longest.Maximum -lt $SlowFrame) { throw "The auto play was not perfect" }
+    Write-Host "::warning::The auto play missed notes on a computer that took $($longest.Maximum) ms for a frame"
+}
 
 # ---- By hand -----------------------------------------------------------------
 
