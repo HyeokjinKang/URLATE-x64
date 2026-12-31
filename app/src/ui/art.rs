@@ -86,6 +86,7 @@ icons![
     "play-auto",
     "play-solid",
     "plus",
+    "power",
     "question-mark",
     "quote",
     "rate",

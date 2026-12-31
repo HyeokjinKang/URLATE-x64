@@ -25,11 +25,11 @@ Settings, the login and downloaded songs are kept in `%LOCALAPPDATA%\URLATE`.
 
 ## Keys
 
-| Key                  | Action         |
-| -------------------- | -------------- |
-| `F11`, `Alt + Enter` | Full screen    |
-| `Shift` + wheel      | Volume         |
-| `Esc`                | Pause, go back |
+| Key                  | Action                             |
+| -------------------- | ---------------------------------- |
+| `F11`, `Alt + Enter` | Full screen                        |
+| `Shift` + wheel      | Volume                             |
+| `Esc`                | Pause, go back, quit from the menu |
 
 ## Options
 
