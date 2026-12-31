@@ -48,7 +48,9 @@ impl SystemFonts {
         let mut buffer = [0; 2];
         let text = ch.encode_utf16(&mut buffer).to_vec();
         let length = text.len() as u32;
-        let source: IDWriteTextAnalysisSource = Source { text }.into();
+        let is_hangul = matches!(ch, '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{AC00}'..='\u{D7A3}');
+        let locale = if is_hangul { w!("ko-KR") } else { w!("ja-JP") };
+        let source: IDWriteTextAnalysisSource = Source { text, locale }.into();
         let mut mapped = 0;
         let mut font = None;
         let mut scale = 1.0;
@@ -121,6 +123,8 @@ impl SystemFonts {
 #[implement(IDWriteTextAnalysisSource)]
 struct Source {
     text: Vec<u16>,
+    /// Decides whose shapes of the shared Han characters are taken
+    locale: PCWSTR,
 }
 
 impl IDWriteTextAnalysisSource_Impl for Source_Impl {
@@ -149,11 +153,10 @@ impl IDWriteTextAnalysisSource_Impl for Source_Impl {
     }
 
     fn GetLocaleName(&self, position: u32, length: *mut u32, locale: *mut *mut u16) -> Result<()> {
-        const LOCALE: PCWSTR = w!("ko-KR");
         // SAFETY: as above
         unsafe {
             *length = self.text.len() as u32 - position;
-            *locale = LOCALE.0.cast_mut();
+            *locale = self.locale.0.cast_mut();
         }
         Ok(())
     }

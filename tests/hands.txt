@@ -13,12 +13,16 @@ shot hands-play.png
 wait 1500
 shot hands-moved.png
 wait 2500
+stats
 shot hands-fullscreen.png
 await paused 5000
 wait 1000
+stats
 shot hands-paused.png
 await playing 10000
 wait 1000
-shot hands-resumed.png
 stats
+wait 3000
+stats
+shot hands-resumed.png
 quit
