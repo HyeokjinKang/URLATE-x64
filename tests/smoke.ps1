@@ -117,6 +117,11 @@ $game = Start-Game "hands" "aimai" $false
 Wait-Shot $game "warning"
 Save-Desktop "warning"
 Send-Key 0x20
+Wait-Shot $game "movie-1"
+Send-Key 0x20
+Wait-Shot $game "movie-2"
+Move-To 0.5 0.5
+Send-Click
 Wait-Shot $game "menu"
 Save-Desktop "menu"
 Move-To 0.275 0.45

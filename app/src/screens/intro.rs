@@ -1,34 +1,82 @@
-//! Warning shown at the start and the logo that leads to the menu.
+//! Warning shown at the start, the videos after it and the logo that leads to the menu.
 
 use super::home::{Entry, HomeScreen};
 use crate::app::{Game, Screen};
 use crate::gfx::{BLACK, Color, Rect, WHITE};
 use crate::ui::ease::EASE;
+use crate::ui::movie::Movie;
 use crate::ui::text;
 
 /// The warning can be read for this long at least
 const READING_MS: f64 = 3000.0;
 const BODY_DELAY_MS: f64 = 1000.0;
 const FADE_MS: f64 = 500.0;
-const LOGO_MS: f64 = 1200.0;
+const LOGO_MS: f64 = 1000.0;
 /// The menu opens without the theme or an answer about the account after this time
 const PATIENCE_MS: f64 = 10_000.0;
 
+macro_rules! movie {
+    ($name:literal) => {
+        Movie::new(
+            include_bytes!(concat!("../../assets/videos/", $name, ".webp")),
+            include_bytes!(concat!("../../assets/videos/", $name, ".ogg")),
+        )
+    };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Warning,
+    /// Index of the video
+    Movie(usize),
+    Logo,
+}
+
 pub struct IntroScreen {
+    stage: Stage,
     since: f64,
-    skipped_ms: Option<f64>,
+    /// When the stage began to fade out
+    left_ms: Option<f64>,
+    movies: [Movie; 2],
 }
 
 impl IntroScreen {
     pub fn new(game: &mut Game) -> Self {
         let resolution = game.settings.sound.res.clone();
         game.music.prepare_theme(&game.client, &resolution);
-        Self { since: game.now, skipped_ms: None }
+        let movies = [movie!("croissant"), movie!("coupyworks")];
+        Self { stage: Stage::Warning, since: game.now, left_ms: None, movies }
     }
 
-    fn is_loaded(&self, game: &mut Game) -> bool {
+    fn is_loaded(&mut self, game: &mut Game) -> bool {
         let is_settled = game.music.is_theme_settled() && !game.account.is_loading();
-        game.art.is_ready() && (is_settled || game.now - self.since > PATIENCE_MS)
+        let are_movies_ready = self.movies.iter_mut().all(Movie::is_ready);
+        game.art.is_ready() && are_movies_ready && (is_settled || game.now - self.since > PATIENCE_MS)
+    }
+
+    fn next(&self) -> Stage {
+        match self.stage {
+            Stage::Warning => Stage::Movie(0),
+            Stage::Movie(i) if i + 1 < self.movies.len() => Stage::Movie(i + 1),
+            _ => Stage::Logo,
+        }
+    }
+
+    fn draw(&mut self, game: &mut Game, stage: Stage, is_ready: bool) {
+        let full = Rect::new(0.0, 0.0, game.w, game.h);
+        match stage {
+            Stage::Warning => {
+                game.canvas.rect(full, BLACK);
+                self.draw_warning(game, is_ready);
+            }
+            Stage::Movie(i) => {
+                game.canvas.rect(full, BLACK);
+                if let Some(frame) = self.movies[i].frame(game.now) {
+                    game.canvas.image_cover(&frame, full, 0.0, WHITE);
+                }
+            }
+            Stage::Logo => draw_logo(game, full),
+        }
     }
 
     fn draw_warning(&self, game: &mut Game, is_ready: bool) {
@@ -60,32 +108,48 @@ impl IntroScreen {
     }
 }
 
+fn draw_logo(game: &mut Game, full: Rect) {
+    game.canvas.rect(full, WHITE);
+    let background = game.art.image("backgrounds/loading");
+    game.canvas.image_cover(&background, full, 0.0, WHITE);
+    let logo = game.art.image("brand/logo-lite-mark");
+    let width = game.u.vw(25.0);
+    game.canvas.image(&logo, Rect::centered(full.cx(), full.cy(), width, width * 612.0 / 1000.0));
+}
+
 impl Screen for IntroScreen {
     fn frame(&mut self, game: &mut Game) -> Option<Box<dyn Screen>> {
         let full = Rect::new(0.0, 0.0, game.w, game.h);
         let elapsed = game.now - self.since;
-        let is_ready = self.is_loaded(game) && elapsed >= READING_MS;
-        if is_ready && self.skipped_ms.is_none() && (game.ui.is_clicked(full) || !game.ui.keys.is_empty()) {
-            self.skipped_ms = Some(game.now);
+        let is_ready = self.stage != Stage::Warning || self.is_loaded(game) && elapsed >= READING_MS;
+        if self.stage == Stage::Logo && elapsed >= LOGO_MS {
+            return Some(Box::new(HomeScreen::new(game, Entry::Start)));
         }
-        let leaving = self.skipped_ms.map_or(0.0, |at| EASE.since(game.now, at, FADE_MS));
+        let is_skipped = is_ready && (game.ui.is_clicked(full) || !game.ui.keys.is_empty());
+        let is_over = matches!(self.stage, Stage::Movie(i) if self.movies[i].is_over());
+        if self.stage != Stage::Logo && self.left_ms.is_none() && (is_skipped || is_over) {
+            self.left_ms = Some(game.now);
+            if let Stage::Movie(i) = self.stage {
+                self.movies[i].stop(&game.audio);
+            }
+        }
+        if self.left_ms.is_some_and(|at| game.now - at >= FADE_MS) {
+            self.stage = self.next();
+            self.since = game.now;
+            self.left_ms = None;
+            if let Stage::Movie(i) = self.stage {
+                self.movies[i].play(&mut game.audio, game.now);
+            }
+        }
+
+        let leaving = self.left_ms.map_or(0.0, |at| EASE.since(game.now, at, FADE_MS));
         if leaving > 0.0 {
-            game.canvas.rect(full, WHITE);
-            let background = game.art.image("backgrounds/loading");
-            game.canvas.image_cover(&background, full, 0.0, WHITE);
-            let logo = game.art.image("brand/logo-lite-mark");
-            let width = game.u.vw(25.0);
-            let area = Rect::centered(full.cx(), full.cy(), width, width * 612.0 / 1000.0);
-            game.canvas.image(&logo, area);
+            self.draw(game, self.next(), is_ready);
         }
-        if leaving < 1.0 {
-            game.canvas.save();
-            game.canvas.fade(1.0 - leaving);
-            game.canvas.rect(full, BLACK);
-            self.draw_warning(game, is_ready);
-            game.canvas.restore();
-        }
-        let is_over = self.skipped_ms.is_some_and(|at| game.now - at >= LOGO_MS);
-        is_over.then(|| Box::new(HomeScreen::new(game, Entry::Start)) as Box<dyn Screen>)
+        game.canvas.save();
+        game.canvas.fade(1.0 - leaving);
+        self.draw(game, self.stage, is_ready);
+        game.canvas.restore();
+        None
     }
 }

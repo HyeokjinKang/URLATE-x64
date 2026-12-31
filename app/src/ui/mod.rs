@@ -6,6 +6,7 @@ pub mod backdrop;
 pub mod controls;
 pub mod dialog;
 pub mod ease;
+pub mod movie;
 pub mod pictures;
 pub mod pointer;
 pub mod popup;

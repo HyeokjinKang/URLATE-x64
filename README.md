@@ -59,7 +59,13 @@ When its rules change, this writes what the tests expect again:
 node core/tests/fixtures/generate.mjs ../URLATE
 ```
 
-`app/assets/images`, `app/assets/sounds` and `app/assets/locales/web` are copies of its files.
+`app/assets/images`, `app/assets/sounds` and `app/assets/locales/web` are copies of its files. `images/profile/user.webp` is `/profiles/pfp.webp` of the CDN.
+`app/assets/videos` holds `/videos/croissant.mp4` and `/videos/coupyworks.mp4` of the CDN as animated WebP and Ogg Vorbis:
+
+```sh
+ffmpeg -i croissant.mp4 -an -vf format=bgra -c:v libwebp_anim -quality 90 -compression_level 6 -loop 1 croissant.webp
+ffmpeg -i croissant.mp4 -vn -c:a libvorbis -q:a 6 croissant.ogg
+```
 
 ## License
 
