@@ -11,7 +11,5 @@ fn main() {
     let folder = PathBuf::from(var("OUT_DIR").unwrap());
     std::fs::write(folder.join("version.h"), header).unwrap();
     println!("cargo::rerun-if-changed=res");
-    embed_resource::compile("res/urlate.rc", embed_resource::ParamsIncludeDirs([folder]))
-        .manifest_required()
-        .unwrap();
+    embed_resource::compile("res/urlate.rc", embed_resource::ParamsIncludeDirs([folder])).manifest_required().unwrap();
 }
