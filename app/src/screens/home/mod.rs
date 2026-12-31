@@ -10,12 +10,13 @@ mod ranking;
 mod select;
 mod sync;
 
+use super::intro::draw_logo;
 use super::play::{PlayScreen, Setup};
 use crate::app::{Game, Screen};
 use crate::gfx::BLACK;
 use crate::platform::window::Stamped;
 use crate::ui::ease::EASE_IN_OUT;
-use menu::Menu;
+use menu::{APPEAR_DELAY_MS, Menu};
 
 const FADE_MS: f64 = 300.0;
 
@@ -113,7 +114,8 @@ impl Screen for HomeScreen {
         let bottom = self.layers.iter().rposition(|layer| layer.is_solid(now));
         let mut go = None;
         if bottom.is_none() {
-            game.ui.cover(top.is_some());
+            let is_opening = self.menu.entry() == Entry::Start && now - self.since < APPEAR_DELAY_MS;
+            game.ui.cover(top.is_some() || is_opening);
             go = self.menu.frame(game);
         }
         for (i, layer) in self.layers.iter_mut().enumerate().skip(bottom.unwrap_or(0)) {
@@ -128,9 +130,15 @@ impl Screen for HomeScreen {
         }
         game.ui.cover(false);
 
-        let dark = 1.0 - EASE_IN_OUT.since(now, self.since, FADE_MS);
-        if dark > 0.0 && self.menu.entry() != Entry::Start {
-            game.canvas.rect(page::full(game), BLACK.alpha(dark));
+        let veil = 1.0 - EASE_IN_OUT.since(now, self.since, FADE_MS);
+        if veil > 0.0 {
+            game.canvas.save();
+            game.canvas.fade(veil);
+            match self.menu.entry() {
+                Entry::Start => draw_logo(game),
+                Entry::Menu | Entry::Select => game.canvas.rect(page::full(game), BLACK),
+            }
+            game.canvas.restore();
         }
         match go? {
             Go::Back => {
