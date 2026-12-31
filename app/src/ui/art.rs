@@ -31,6 +31,7 @@ images![
     "brand/logo-transparent",
     "ui/tracks",
     "icons/note",
+    "profile/user",
     "nav/play",
     "nav/play-active",
     "nav/editor",
