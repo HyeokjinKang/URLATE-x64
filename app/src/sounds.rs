@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 macro_rules! sounds {
     ($folder:literal: $($name:literal),*) => {
-        [$(include_bytes!(concat!("../../../public/sounds/", $folder, "/", $name, ".wav")) as &[u8]),*]
+        [$(include_bytes!(concat!("../assets/sounds/", $folder, "/", $name, ".wav")) as &[u8]),*]
     };
 }
 

@@ -9,15 +9,15 @@ use std::sync::{Arc, Mutex};
 macro_rules! images {
     ($($name:literal),* $(,)?) => {
         const IMAGES: &[(&str, &[u8])] =
-            &[$(($name, include_bytes!(concat!("../../../../public/images/", $name, ".webp")))),*];
+            &[$(($name, include_bytes!(concat!("../../assets/images/", $name, ".webp")))),*];
     };
 }
 
 macro_rules! icons {
     ($($name:literal),* $(,)?) => {
         const ICONS: &[(&str, &[u8])] =
-            &[$(($name, include_bytes!(concat!("../../../../public/images/icons/", $name, ".svg")))),*,
-              ("supporters", include_bytes!("../../../../public/images/credits/supporters.svg"))];
+            &[$(($name, include_bytes!(concat!("../../assets/images/icons/", $name, ".svg")))),*,
+              ("supporters", include_bytes!("../../assets/images/credits/supporters.svg"))];
     };
 }
 

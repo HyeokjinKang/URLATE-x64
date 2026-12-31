@@ -1,13 +1,18 @@
 // Expected values for parity.rs, taken from the web game's modules.
-// node windows/core/tests/fixtures/generate.mjs
+// node core/tests/fixtures/generate.mjs <folder of the URLATE repository>
 
 import fs from "node:fs";
 import { createHash } from "node:crypto";
-import { parsePattern, Timing } from "../../../../public/modules/pattern.js";
-import Updater from "../../../../public/modules/updater.js";
-import { CursorSweep, firstHit } from "../../../../public/modules/sweep.js";
-import { createGameAutoPlay } from "../../../../public/modules/autoplay.js";
-import * as utils from "../../../../public/modules/utils.js";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const modules = pathToFileURL(resolve(process.argv[2] ?? "../URLATE", "public/modules") + "/");
+const load = (name) => import(new URL(name, modules));
+const { parsePattern, Timing } = await load("pattern.js");
+const { default: Updater } = await load("updater.js");
+const { CursorSweep, firstHit } = await load("sweep.js");
+const { createGameAutoPlay } = await load("autoplay.js");
+const utils = await load("utils.js");
 
 const here = new URL("./", import.meta.url);
 let seed = 7;

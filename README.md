@@ -1,6 +1,6 @@
 # URLATE for Windows
 
-A native 64-bit Windows build of the game: Rust, Direct3D 11, WASAPI and Raw Input, without a browser engine.
+An experimental native 64-bit Windows version of [URLATE](https://github.com/HyeokjinKang/URLATE): Rust, Direct3D 11, WASAPI and Raw Input, without a browser engine.
 It plays the same charts by the same rules as the web game and shares its accounts, records and settings.
 
 | Folder | Content                                                                                          |
@@ -10,12 +10,13 @@ It plays the same charts by the same rules as the web game and shares its accoun
 
 The editor is not part of it. Its button opens the web editor.
 
+`Mirrors public/…` at the top of a file names its counterpart in the web repository.
+
 ## Build
 
 Needs [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
 
 ```powershell
-cd windows
 cargo build --release --target x86_64-pc-windows-msvc
 ```
 
@@ -50,4 +51,17 @@ cargo test --workspace --target x86_64-pc-windows-msvc
 
 `smoke.ps1` plays one song by script and starts another with the real mouse and keyboard, and leaves screenshots in `smoke`.
 
-When the rules of the web game change, `core/tests/fixtures/generate.mjs` writes what the tests expect again.
+## Following the web game
+
+When its rules change, this writes what the tests expect again:
+
+```powershell
+node core/tests/fixtures/generate.mjs ../URLATE
+```
+
+`app/assets/images`, `app/assets/sounds` and `app/assets/locales/web` are copies of its files.
+
+## License
+
+The source code is licensed under the [AGPLv3](LICENSE). The license does not apply to the assets used in the game, and the fonts have [their own](app/assets/fonts/README.md).
+Brand "URLATE" and its logo are credited to Coupyworks.

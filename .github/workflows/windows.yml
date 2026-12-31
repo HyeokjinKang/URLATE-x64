@@ -1,0 +1,67 @@
+name: Windows
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+
+  pull_request:
+    branches: [main]
+    paths-ignore: ["**.md"]
+
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      TARGET: x86_64-pc-windows-msvc
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Keep dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Test
+        run: cargo test --workspace --locked --target $env:TARGET
+
+      - name: Build
+        run: cargo build --release --locked --target $env:TARGET
+
+      - name: Play
+        timeout-minutes: 15
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          ./tests/smoke.ps1 -Exe target/$env:TARGET/release/urlate.exe -Out smoke
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: smoke
+          retention-days: 14
+
+      - name: Upload game
+        uses: actions/upload-artifact@v7
+        with:
+          name: urlate-windows-x64
+          path: target/x86_64-pc-windows-msvc/release/urlate.exe
+          if-no-files-found: error

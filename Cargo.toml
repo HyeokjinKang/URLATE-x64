@@ -7,7 +7,7 @@ version = "1.0.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 authors = ["Coupyworks"]
-repository = "https://github.com/HyeokjinKang/URLATE"
+repository = "https://github.com/HyeokjinKang/URLATE-x64"
 
 [profile.release]
 lto = "fat"

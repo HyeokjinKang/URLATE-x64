@@ -43,8 +43,12 @@ pub struct Lang {
 impl Lang {
     pub fn new(language: Language) -> Self {
         let sources = match language {
-            Language::Korean => [include_str!("../../../locales/ko.json"), include_str!("../assets/locales/ko.json")],
-            Language::English => [include_str!("../../../locales/en.json"), include_str!("../assets/locales/en.json")],
+            Language::Korean => {
+                [include_str!("../assets/locales/web/ko.json"), include_str!("../assets/locales/ko.json")]
+            }
+            Language::English => {
+                [include_str!("../assets/locales/web/en.json"), include_str!("../assets/locales/en.json")]
+            }
         };
         let mut texts = HashMap::new();
         for source in sources {
