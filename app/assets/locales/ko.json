@@ -7,6 +7,8 @@
   "login": "로그인",
   "guest": "게스트",
   "fullscreen": "전체 화면",
+  "quit_title": "게임을 종료할까요?",
+  "quit": "종료",
   "welcome_title": "URLATE에 오신 것을 환영합니다!",
   "session_expired_title": "로그아웃되었습니다",
   "session_expired": "로그인이 만료되었습니다. 기록을 저장하려면 다시 로그인하세요.",

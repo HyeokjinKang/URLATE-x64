@@ -1,7 +1,8 @@
 # Runs the game on a computer without a player: once by script, once with the real mouse and keyboard.
 param(
     [Parameter(Mandatory)] [string] $Exe,
-    [string] $Out = "smoke"
+    [string] $Out = "smoke",
+    [switch] $SkipSong
 )
 
 $ErrorActionPreference = "Stop"
@@ -103,12 +104,14 @@ function Move-To([double] $X, [double] $Y) {
 
 # ---- By script ---------------------------------------------------------------
 
-$game = Start-Game "smoke" "yeah" $true
-$log = Wait-Game $game "smoke" 300
-if (-not ($log -match "rank SS")) {
-    $longest = $log | Select-Object -Skip 2 | ForEach-Object { if ($_ -match "up to (\d+) ms") { [int]$Matches[1] } } | Measure-Object -Maximum
-    if ($longest.Maximum -lt $SlowFrame) { throw "The auto play was not perfect" }
-    Write-Host "::warning::The auto play missed notes on a computer that took $($longest.Maximum) ms for a frame"
+if (-not $SkipSong) {
+    $game = Start-Game "smoke" "yeah" $true
+    $log = Wait-Game $game "smoke" 300
+    if (-not ($log -match "rank SS")) {
+        $longest = $log | Select-Object -Skip 2 | ForEach-Object { if ($_ -match "up to (\d+) ms") { [int]$Matches[1] } } | Measure-Object -Maximum
+        if ($longest.Maximum -lt $SlowFrame) { throw "The auto play was not perfect" }
+        Write-Host "::warning::The auto play missed notes on a computer that took $($longest.Maximum) ms for a frame"
+    }
 }
 
 # ---- By hand -----------------------------------------------------------------
@@ -117,6 +120,11 @@ $game = Start-Game "hands" "aimai" $false
 Wait-Shot $game "warning"
 Save-Desktop "warning"
 Send-Key 0x20
+Wait-Shot $game "movie-1"
+Send-Key 0x20
+Wait-Shot $game "movie-2"
+Move-To 0.5 0.5
+Send-Click
 Wait-Shot $game "menu"
 Save-Desktop "menu"
 Move-To 0.275 0.45

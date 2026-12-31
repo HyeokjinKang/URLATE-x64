@@ -1,5 +1,9 @@
 wait 4500
 shot hands-warning.png
+wait 1500
+shot hands-movie-1.png
+wait 1500
+shot hands-movie-2.png
 wait 4000
 shot hands-menu.png
 wait 5000

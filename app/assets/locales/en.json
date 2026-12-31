@@ -7,6 +7,8 @@
   "login": "Log in",
   "guest": "Guest",
   "fullscreen": "Full screen",
+  "quit_title": "Quit the game?",
+  "quit": "Quit",
   "welcome_title": "Welcome to URLATE!",
   "session_expired_title": "You were logged out",
   "session_expired": "Your login has expired. Log in again to save your records.",

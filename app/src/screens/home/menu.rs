@@ -10,6 +10,7 @@ use super::select::Select;
 use super::{Entry, Go};
 use crate::app::{Game, Pending};
 use crate::gfx::{BLACK, Color, Rect, WHITE};
+use crate::keys;
 use crate::net::api::Notice;
 use crate::platform::clock;
 use crate::platform::storage::open_in_browser;
@@ -65,6 +66,12 @@ impl Menu {
         go = self.header(game).or(go);
         self.footer(game);
         game.canvas.restore();
+        if game.ui.is_key(keys::ESCAPE) {
+            ask_to_quit(game);
+        }
+        if game.dialog.take("quit").is_some_and(|answer| answer.button == Some(0)) {
+            game.is_quitting = true;
+        }
         self.ask_tutorial(game).or(go)
     }
 
@@ -113,14 +120,18 @@ impl Menu {
         let size = game.u.vh(3.0);
         let px = game.u.px(1.0);
         let mut right = game.w - game.u.vw(5.0);
-        for (i, name) in ["settings", "info-circle"].into_iter().enumerate() {
+        for (i, name) in ["power", "settings", "info-circle"].into_iter().enumerate() {
             let rect = Rect::new(right - size, cy - size / 2.0, size, size);
             game.icon(name, rect.cx(), rect.cy(), size, BLACK);
             if game.ui.is_clicked(rect) {
-                go = Some(Go::Open(if i == 0 { Box::new(Options::new(game)) } else { Box::new(Credits::default()) }));
+                match i {
+                    0 => ask_to_quit(game),
+                    1 => go = Some(Go::Open(Box::new(Options::new(game)))),
+                    _ => go = Some(Go::Open(Box::new(Credits::default()))),
+                }
             }
             right -= size + 7.0 * px;
-            if i == 0 {
+            if i < 2 {
                 game.canvas.rect(Rect::new(right - px, cy - 8.0 * px, 2.0 * px, 16.0 * px), GRAY);
                 right -= 6.0 * px;
             }
@@ -244,6 +255,15 @@ impl Menu {
         }
         None
     }
+}
+
+fn ask_to_quit(game: &mut Game) {
+    let question = Question {
+        title: game.lang.get("quit_title").to_owned(),
+        buttons: ["quit", "cancel"].map(|key| game.lang.get(key).to_owned()).to_vec(),
+        ..Default::default()
+    };
+    game.dialog.ask(game.now, "quit", question);
 }
 
 const SHADOW: Color = Color::rgb(0x323232).alpha(0.2);

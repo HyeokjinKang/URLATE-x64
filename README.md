@@ -25,11 +25,11 @@ Settings, the login and downloaded songs are kept in `%LOCALAPPDATA%\URLATE`.
 
 ## Keys
 
-| Key                  | Action         |
-| -------------------- | -------------- |
-| `F11`, `Alt + Enter` | Full screen    |
-| `Shift` + wheel      | Volume         |
-| `Esc`                | Pause, go back |
+| Key                  | Action                             |
+| -------------------- | ---------------------------------- |
+| `F11`, `Alt + Enter` | Full screen                        |
+| `Shift` + wheel      | Volume                             |
+| `Esc`                | Pause, go back, quit from the menu |
 
 ## Options
 
@@ -49,7 +49,8 @@ cargo test --workspace --target x86_64-pc-windows-msvc
 ./tests/smoke.ps1 -Exe target/x86_64-pc-windows-msvc/release/urlate.exe
 ```
 
-`smoke.ps1` plays one song by script and starts another with the real mouse and keyboard, and leaves screenshots in `smoke`.
+`smoke.ps1` plays one song by script and starts another with the real mouse and keyboard, and leaves screenshots in `smoke`. `-SkipSong` leaves out the first, which takes two minutes.
+Pull requests are checked with a debug build and `-SkipSong`. A push to `main`, or a run of the `Windows` workflow by hand, does all of it and keeps `urlate.exe`.
 
 ## Following the web game
 
@@ -59,7 +60,13 @@ When its rules change, this writes what the tests expect again:
 node core/tests/fixtures/generate.mjs ../URLATE
 ```
 
-`app/assets/images`, `app/assets/sounds` and `app/assets/locales/web` are copies of its files.
+`app/assets/images`, `app/assets/sounds` and `app/assets/locales/web` are copies of its files. `images/profile/user.webp` is `/profiles/pfp.webp` of the CDN.
+`app/assets/videos` holds `/videos/croissant.mp4` and `/videos/coupyworks.mp4` of the CDN as animated WebP and Ogg Vorbis:
+
+```sh
+ffmpeg -i croissant.mp4 -an -vf format=bgra -c:v libwebp_anim -quality 90 -compression_level 6 -loop 1 croissant.webp
+ffmpeg -i croissant.mp4 -vn -c:a libvorbis -q:a 6 croissant.ogg
+```
 
 ## License
 

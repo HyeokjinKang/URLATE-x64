@@ -110,26 +110,24 @@ impl View for Ranking {
     }
 }
 
-/// Round picture of a player, or a drawing without one.
+/// Round picture of a player, or the default one.
 pub fn draw_player(game: &mut Game, rect: Rect, address: Option<&str>, is_blurred: bool) {
     let radius = rect.w / 2.0;
-    let image = address.filter(|address| address.starts_with("http")).and_then(|address| {
-        let picture = Picture::Address(address.to_owned());
-        if is_blurred {
-            game.pictures.blurred(&game.client, &picture, EXPLICIT_LOOK)
-        } else {
-            game.pictures.get(&game.client, &picture)
+    let image = match address.filter(|address| address.starts_with("http")) {
+        Some(address) => {
+            let picture = Picture::Address(address.to_owned());
+            if is_blurred {
+                game.pictures.blurred(&game.client, &picture, EXPLICIT_LOOK)
+            } else {
+                game.pictures.get(&game.client, &picture)
+            }
         }
-    });
-    if let Some(image) = image {
-        game.canvas.image_cover(&image, rect, radius, WHITE);
-        return;
+        None => Some(game.art.image("profile/user")),
+    };
+    match image {
+        Some(image) => game.canvas.image_cover(&image, rect, radius, WHITE),
+        None => game.canvas.circle(rect.cx(), rect.cy(), radius, Color::rgb(0xEEEEEE)),
     }
-    game.canvas.circle(rect.cx(), rect.cy(), radius, Color::rgb(0xEEEEEE));
-    let ink = Color::rgb(0x9B9B9B);
-    game.canvas.circle(rect.cx(), rect.cy() - radius * 0.22, radius * 0.32, ink);
-    let body = Rect::centered(rect.cx(), rect.cy() + radius * 0.45, radius * 1.0, radius * 0.5);
-    game.canvas.round_rect(body, radius * 0.25, ink);
 }
 
 const EXPLICIT_LOOK: crate::ui::backdrop::Look =

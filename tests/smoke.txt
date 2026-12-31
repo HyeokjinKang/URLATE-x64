@@ -1,7 +1,11 @@
 wait 6000
 shot warning.png
 key 32
-wait 3000
+wait 2200
+shot movie-1.png
+wait 4000
+shot movie-2.png
+wait 4000
 shot menu.png
 click 0.275 0.45
 wait 4000
