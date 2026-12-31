@@ -38,20 +38,8 @@ pub enum Baseline {
     Middle,
     Alphabetic,
     Bottom,
-    /// Center of the capital letters
-    Capital,
-}
-
-impl Baseline {
-    fn offset(self) -> f32 {
-        match self {
-            Self::Top => 0.794,
-            Self::Middle => 0.294,
-            Self::Alphabetic => 0.0,
-            Self::Bottom => -0.206,
-            Self::Capital => 0.35,
-        }
-    }
+    /// Center of a line on a web page, which is also that of the capital letters
+    Line,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -70,15 +58,18 @@ pub struct Style {
 
 impl Style {
     pub const fn new(family: Family, weight: u16, size: f32, color: Color) -> Self {
-        Self {
-            family,
-            weight,
-            size,
-            color,
-            align: Align::Left,
-            baseline: Baseline::Capital,
-            spacing: 0.0,
-            tabular: false,
+        Self { family, weight, size, color, align: Align::Left, baseline: Baseline::Line, spacing: 0.0, tabular: false }
+    }
+
+    /// Distance from `y` to the baseline for a font size of 1
+    const fn drop(&self) -> f32 {
+        match (self.baseline, self.family) {
+            (Baseline::Top, _) => 0.794,
+            (Baseline::Middle, _) => 0.294,
+            (Baseline::Alphabetic, _) => 0.0,
+            (Baseline::Bottom, _) => -0.206,
+            (Baseline::Line, Family::Montserrat) => 0.35,
+            (Baseline::Line, Family::Metropolis) => 0.295,
         }
     }
 
@@ -425,8 +416,7 @@ impl Fonts {
     }
 
     pub fn line(&mut self, text: &str, style: &Style) -> Arc<Line> {
-        let key =
-            LineKey { text: text.to_owned(), family: style.family, weight: style.weight, tabular: style.tabular };
+        let key = LineKey { text: text.to_owned(), family: style.family, weight: style.weight, tabular: style.tabular };
         if let Some(line) = self.lines.get(&key) {
             return line.clone();
         }
@@ -552,17 +542,10 @@ impl Fonts {
                 out.push(match *segment {
                     Segment::Move(x, y) => Segment::Move(x * s + dx, y * s + dy),
                     Segment::Line(x, y) => Segment::Line(x * s + dx, y * s + dy),
-                    Segment::Quad(x1, y1, x, y) => {
-                        Segment::Quad(x1 * s + dx, y1 * s + dy, x * s + dx, y * s + dy)
+                    Segment::Quad(x1, y1, x, y) => Segment::Quad(x1 * s + dx, y1 * s + dy, x * s + dx, y * s + dy),
+                    Segment::Cubic(x1, y1, x2, y2, x, y) => {
+                        Segment::Cubic(x1 * s + dx, y1 * s + dy, x2 * s + dx, y2 * s + dy, x * s + dx, y * s + dy)
                     }
-                    Segment::Cubic(x1, y1, x2, y2, x, y) => Segment::Cubic(
-                        x1 * s + dx,
-                        y1 * s + dy,
-                        x2 * s + dx,
-                        y2 * s + dy,
-                        x * s + dx,
-                        y * s + dy,
-                    ),
                     Segment::Close => Segment::Close,
                 });
             }
@@ -666,7 +649,7 @@ impl Fonts {
             Align::Center => x - (width - style.spacing) / 2.0,
             Align::Right => x - (width - style.spacing),
         };
-        let baseline = y + style.size * style.baseline.offset();
+        let baseline = y + style.size * style.drop();
         let transform = canvas.current_transform();
         let scale = transform.scale_factor();
         if scale <= 0.0 {
@@ -675,12 +658,9 @@ impl Fonts {
 
         let is_still = transform.is_translation();
         let wanted = style.size * scale;
-        let raster = if is_still {
-            (wanted * 8.0).round() / 8.0
-        } else {
-            2f32.powf((wanted.log2() * 4.0).ceil() / 4.0)
-        }
-        .clamp(1.0, MAX_GLYPH_SIZE);
+        let raster =
+            if is_still { (wanted * 8.0).round() / 8.0 } else { 2f32.powf((wanted.log2() * 4.0).ceil() / 4.0) }
+                .clamp(1.0, MAX_GLYPH_SIZE);
         let raster_key = (raster * 8.0).round() as u32;
         let unit = style.size / (raster_key as f32 / 8.0);
         let atlas = self.atlas_size as f32;

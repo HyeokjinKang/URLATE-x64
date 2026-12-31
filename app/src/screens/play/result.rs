@@ -3,8 +3,8 @@
 use super::Setup;
 use super::loading::{Album, Credits};
 use crate::app::Game;
-use crate::game::renderer::with_commas;
 use crate::gfx::{BLACK, Color, Paint, Rect, WHITE};
+use crate::numbers::with_commas;
 use crate::ui::ease::{EASE, EASE_OUT, LINEAR};
 use crate::ui::text;
 use urlate_core::play::Play;

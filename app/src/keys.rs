@@ -14,8 +14,11 @@ pub const DOWN: u16 = 0x28;
 pub const DELETE: u16 = 0x2E;
 pub const X: u16 = 0x58;
 pub const Z: u16 = 0x5A;
+pub const DECIMAL: u16 = 0x6E;
 pub const F1: u16 = 0x70;
 pub const F2: u16 = 0x71;
+pub const F11: u16 = 0x7A;
+pub const PERIOD: u16 = 0xBE;
 pub const SLASH: u16 = 0xBF;
 
 pub fn is_letter(vk: u16) -> bool {
@@ -58,7 +61,11 @@ pub fn label(vk: u16, is_shift_down: bool) -> String {
     let code = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_CHAR) } & 0x7FFF_FFFF;
     match char::from_u32(code) {
         Some(ch) if code != 0 => {
-            if is_shift_down { ch.to_uppercase().to_string() } else { ch.to_lowercase().to_string() }
+            if is_shift_down {
+                ch.to_uppercase().to_string()
+            } else {
+                ch.to_lowercase().to_string()
+            }
         }
         _ => "Unidentified".to_owned(),
     }

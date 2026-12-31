@@ -1,3 +1,13 @@
 {
-  "play_load_failed": "Failed to load. Press Esc to go back."
+  "play_load_failed": "Failed to load. Press Esc to go back.",
+  "tracks_failed": "Failed to load the songs. Click to try again.",
+  "ranking_failed": "Failed to load the ranking.",
+  "profile_failed": "Failed to load the profile.",
+  "press_any": "Press any key or click to continue.",
+  "login": "Log in",
+  "guest": "Guest",
+  "fullscreen": "Full screen",
+  "welcome_title": "Welcome to URLATE!",
+  "session_expired_title": "You were logged out",
+  "session_expired": "Your login has expired. Log in again to save your records."
 }

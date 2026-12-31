@@ -11,7 +11,7 @@ use crate::gfx::{BLACK, Rect, WHITE};
 use crate::keys;
 use crate::net::api::{DIFFICULTY_NAMES, Track};
 use crate::platform::window::{Button, Capture, Input, Pointer, Stamped};
-use crate::screens;
+use crate::screens::home::{Entry, HomeScreen};
 use crate::ui::ease::{EASE, EASE_IN_OUT};
 use crate::ui::text;
 use loading::{Chart, Credits, Loading};
@@ -44,6 +44,23 @@ pub struct Setup {
 }
 
 impl Setup {
+    pub fn tutorial() -> Self {
+        let name = "Tutorial".to_owned();
+        Self {
+            track: Track {
+                file_name: "tutorial".into(),
+                name: name.clone(),
+                original_name: name,
+                ..Default::default()
+            },
+            difficulty: None,
+            rate: 1.0,
+            is_auto: false,
+            hides_text: false,
+            best_score: None,
+        }
+    }
+
     fn is_recorded(&self) -> bool {
         self.difficulty.is_some() && !self.is_auto
     }
@@ -95,7 +112,8 @@ impl PlayScreen {
         if let Some(voice) = self.run.as_ref().and_then(|run| run.voice) {
             game.audio.stop(voice, LEAVE_FADE_MS);
         }
-        screens::home(game)
+        let entry = if self.setup.difficulty.is_some() { Entry::Select } else { Entry::Menu };
+        Box::new(HomeScreen::new(game, entry))
     }
 }
 
@@ -202,9 +220,8 @@ impl Run {
     /* ---- Song ------------------------------------------------------------------ */
 
     fn moment(&self, game: &Game, wall_ms: f64) -> Moment {
-        let song_ms = self
-            .voice
-            .map_or(0.0, |voice| game.audio.position(voice, wall_ms).unwrap_or(self.song.duration_ms()));
+        let song_ms =
+            self.voice.map_or(0.0, |voice| game.audio.position(voice, wall_ms).unwrap_or(self.song.duration_ms()));
         Moment { wall_ms, song_ms }
     }
 

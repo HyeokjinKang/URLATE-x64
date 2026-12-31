@@ -67,13 +67,11 @@ impl SystemFonts {
                 &mut font,
                 &mut scale,
             )?;
-            let Some(font) = font else { return Ok(None) };
+            let has = |font: &IDWriteFont| font.HasCharacter(u32::from(ch)).is_ok_and(|has| has.as_bool());
+            let Some(font) = font.filter(has).or_else(|| self.search(ch, weight)) else { return Ok(None) };
             let face = font.CreateFontFace()?;
             let mut glyph = 0;
             face.GetGlyphIndices(&u32::from(ch), 1, &mut glyph)?;
-            if glyph == 0 {
-                return Ok(None);
-            }
             let mut metrics = DWRITE_FONT_METRICS::default();
             face.GetMetrics(&mut metrics);
             let em = f32::from(metrics.designUnitsPerEm);
@@ -87,6 +85,20 @@ impl SystemFonts {
                 }
             };
             Ok(Some((index, glyph, glyph_metrics.advanceWidth as f32 / em * scale)))
+        }
+    }
+
+    /// Any font with the character, for systems without a rule for it.
+    fn search(&self, ch: char, weight: u16) -> Option<IDWriteFont> {
+        // SAFETY: plain COM calls on live objects.
+        unsafe {
+            (0..self.collection.GetFontFamilyCount()).find_map(|i| {
+                let family = self.collection.GetFontFamily(i).ok()?;
+                let weight = DWRITE_FONT_WEIGHT(i32::from(weight));
+                let font =
+                    family.GetFirstMatchingFont(weight, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL).ok()?;
+                font.HasCharacter(u32::from(ch)).is_ok_and(|has| has.as_bool()).then_some(font)
+            })
         }
     }
 
@@ -210,4 +222,3 @@ impl ID2D1SimplifiedGeometrySink_Impl for Sink_Impl {
         Ok(())
     }
 }
-

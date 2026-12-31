@@ -13,9 +13,7 @@ use windows::Win32::Media::Multimedia::{KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, WAVE_FO
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
-use windows::Win32::System::Threading::{
-    AvSetMmThreadCharacteristicsW, CreateEventW, SetEvent, WaitForSingleObject,
-};
+use windows::Win32::System::Threading::{AvSetMmThreadCharacteristicsW, CreateEventW, SetEvent, WaitForSingleObject};
 use windows::core::{Error, Interface, PCWSTR, Result, implement, w};
 
 const REQUESTED_BUFFER: i64 = 200_000; //100 ns units

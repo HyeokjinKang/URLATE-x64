@@ -38,20 +38,43 @@ pub struct Start {
 
 pub enum Command {
     Start(Start),
-    Stop { id: VoiceId, fade_ms: f32 },
+    Stop {
+        id: VoiceId,
+        fade_ms: f32,
+    },
     Pause(VoiceId),
     Resume(VoiceId),
-    Gain { id: VoiceId, gain: f32, fade_ms: f32 },
+    Gain {
+        id: VoiceId,
+        gain: f32,
+        fade_ms: f32,
+    },
+    /// Meant for short glides: the resampling filter stays that of the first rate.
+    Rate {
+        id: VoiceId,
+        rate: f64,
+    },
     GroupGain(Group, f32),
     MasterGain(f32),
 }
 
 pub enum Event {
     /// From `frame` on the voice plays from `source_ms`.
-    Moving { id: VoiceId, frame: u64, source_ms: f64 },
-    Halted { id: VoiceId, source_ms: f64 },
+    Moving {
+        id: VoiceId,
+        frame: u64,
+        source_ms: f64,
+        rate: f64,
+    },
+    Halted {
+        id: VoiceId,
+        source_ms: f64,
+    },
     /// The clip comes back so that it is freed outside the audio thread.
-    Ended { id: VoiceId, clip: Arc<Clip> },
+    Ended {
+        id: VoiceId,
+        clip: Arc<Clip>,
+    },
 }
 
 /* ---- Resampling ------------------------------------------------------------- */
@@ -177,11 +200,17 @@ struct Voice {
     gain: Ramp,
     gate: Ramp,
     kernel: Arc<Kernel>,
+    /// Source frames per output frame
+    step: f64,
 }
 
 impl Voice {
     fn source_ms(&self) -> f64 {
         self.position * 1000.0 / f64::from(self.clip.rate)
+    }
+
+    fn moving(&self, frame: u64) -> Event {
+        Event::Moving { id: self.id, frame, source_ms: self.source_ms(), rate: self.rate }
     }
 }
 
@@ -221,6 +250,7 @@ impl Mixer {
             for i in 0..self.voices.len() {
                 let step = self.step(self.voices[i].clip.rate, self.voices[i].rate, rate);
                 self.voices[i].kernel = self.kernel(step);
+                self.voices[i].step = step;
                 if let Some(at) = &mut self.voices[i].at_frame {
                     let wait = at.saturating_sub(self.frame) as f64 * f64::from(rate) / f64::from(self.rate);
                     *at = self.frame + wait as u64;
@@ -229,7 +259,7 @@ impl Mixer {
             self.rate = rate;
         }
         for voice in self.voices.iter().filter(|v| v.state == State::Playing) {
-            events.push(Event::Moving { id: voice.id, frame: self.frame, source_ms: voice.source_ms() });
+            events.push(voice.moving(self.frame));
         }
     }
 
@@ -272,6 +302,7 @@ impl Mixer {
                     gain,
                     gate: Ramp::new(1.0),
                     kernel: self.kernel(step),
+                    step,
                     clip: start.clip,
                 };
                 self.voices.push(voice);
@@ -313,13 +344,23 @@ impl Mixer {
                     voice.state = State::Playing;
                     voice.position = voice.halted_at;
                     voice.gate.go(1.0, declick);
-                    events.push(Event::Moving { id, frame, source_ms: voice.source_ms() });
+                    events.push(voice.moving(frame));
                 }
             }
             Command::Gain { id, gain, fade_ms } => {
                 let frames = self.frames_of(fade_ms.max(DECLICK_MS));
                 if let Some(voice) = self.voices.iter_mut().find(|v| v.id == id) {
                     voice.gain.go(gain, frames);
+                }
+            }
+            Command::Rate { id, rate } => {
+                let (frame, out_rate) = (self.frame, f64::from(self.rate));
+                if let Some(voice) = self.voices.iter_mut().find(|v| v.id == id) {
+                    voice.rate = rate;
+                    voice.step = f64::from(voice.clip.rate) * rate / out_rate;
+                    if voice.state == State::Playing {
+                        events.push(voice.moving(frame));
+                    }
                 }
             }
             Command::GroupGain(group, gain) => {
@@ -355,7 +396,7 @@ impl Mixer {
                 }
                 begin = (at - self.frame) as usize;
                 voice.state = State::Playing;
-                events.push(Event::Moving { id: voice.id, frame: at, source_ms: voice.source_ms() });
+                events.push(voice.moving(at));
             }
             if voice.state == State::Paused {
                 continue;
@@ -370,7 +411,7 @@ impl Mixer {
                     }
                     voice.position -= length;
                 }
-                let sample = if voice.kernel.step == 1.0 && voice.position.fract() == 0.0 {
+                let sample = if voice.step == 1.0 && voice.position.fract() == 0.0 {
                     voice.clip.frames[voice.position as usize]
                 } else {
                     voice.kernel.sample(&voice.clip.frames, voice.position)
@@ -378,7 +419,7 @@ impl Mixer {
                 let gain = voice.gain.next() * voice.gate.next() * (levels[0][group] + level_step * i as f32);
                 out[0] += sample[0] * gain;
                 out[1] += sample[1] * gain;
-                voice.position += voice.kernel.step;
+                voice.position += voice.step;
                 if voice.state != State::Playing && voice.gate.is_done() {
                     break;
                 }
@@ -494,5 +535,20 @@ mod tests {
         let Some(Event::Moving { frame, source_ms, .. }) = events.last() else { panic!("no event") };
         assert_eq!(*frame, 480 * 5);
         assert!((source_ms - 10.0).abs() < 0.001, "{source_ms}");
+    }
+
+    #[test]
+    fn changes_speed_on_the_way() {
+        let clip = tone(48000, 440.0, 1.0);
+        let mut mixer = Mixer::new(48000);
+        let mut events = Vec::new();
+        mixer.apply(start(&clip, 1.0, None), &mut events);
+        let mut out = vec![[0.0; 2]; 480];
+        mixer.mix(&mut out, &mut events);
+        mixer.apply(Command::Rate { id: 1, rate: 2.0 }, &mut events);
+        mixer.mix(&mut out, &mut events);
+        mixer.apply(Command::Rate { id: 1, rate: 1.0 }, &mut events);
+        let Some(Event::Moving { frame: 960, source_ms, .. }) = events.last() else { panic!("no event") };
+        assert!((source_ms - 30.0).abs() < 0.001, "{source_ms}");
     }
 }

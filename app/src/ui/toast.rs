@@ -114,7 +114,8 @@ impl Toasts {
             }
             if let Some(life) = toast.life_ms {
                 let left = (1.0 - (now - toast.shown_ms) / life).clamp(0.0, 1.0) as f32;
-                let bar = Rect::new(rect.x + radius, rect.bottom() - 2.0 * unit, (width - radius * 2.0) * left, 2.0 * unit);
+                let bar =
+                    Rect::new(rect.x + radius, rect.bottom() - 2.0 * unit, (width - radius * 2.0) * left, 2.0 * unit);
                 canvas.rect(bar, toast.kind.color().alpha(0.55));
             }
             canvas.restore();

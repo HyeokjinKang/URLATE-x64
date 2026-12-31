@@ -35,10 +35,7 @@ pub fn bullet_angle(bullet: &Bullet) -> f64 {
 pub fn bullet_pos(bullet: &Bullet, beat: f64, timing: &Timing) -> Point {
     let p = (timing.distance(bullet.beat, beat) * bullet.speed) / 0.15;
     let angle = bullet_angle(bullet).to_radians();
-    Point {
-        x: (if bullet.from_left { -100.0 } else { 100.0 }) + angle.cos() * p,
-        y: bullet.location + angle.sin() * p,
-    }
+    Point { x: (if bullet.from_left { -100.0 } else { 100.0 }) + angle.cos() * p, y: bullet.location + angle.sin() * p }
 }
 
 /// Progress in percent: 100 is the judged moment.

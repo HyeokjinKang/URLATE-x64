@@ -85,8 +85,9 @@ impl Audio {
     pub fn update(&mut self) {
         for event in self.events.try_iter() {
             match event {
-                Event::Moving { id, frame, source_ms } => {
+                Event::Moving { id, frame, source_ms, rate } => {
                     if let Some(voice) = self.voices.get_mut(&id) {
+                        voice.rate = rate;
                         voice.moving = Some(frame);
                         voice.source_ms = source_ms;
                     }
@@ -152,6 +153,10 @@ impl Audio {
 
     pub fn set_gain(&self, id: VoiceId, gain: f32, fade_ms: f32) {
         self.send(Command::Gain { id, gain, fade_ms });
+    }
+
+    pub fn set_rate(&self, id: VoiceId, rate: f64) {
+        self.send(Command::Rate { id, rate });
     }
 
     pub fn set_group_gain(&self, group: Group, gain: f32) {

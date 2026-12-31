@@ -2,6 +2,7 @@
 
 use super::ease::Ease;
 use crate::gfx::Rect;
+use crate::keys;
 use crate::platform::window::{Button, Input};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -19,6 +20,21 @@ pub struct KeyPress {
     pub is_repeat: bool,
 }
 
+struct Typed {
+    key: u64,
+    text: String,
+    /// The first letter replaces the old number
+    is_fresh: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Typing {
+    Idle,
+    /// What to show instead of the value
+    Open(String),
+    Done(f32),
+}
+
 #[derive(Default)]
 pub struct Ui {
     pub now: f64,
@@ -27,6 +43,12 @@ pub struct Ui {
     pub keys: Vec<KeyPress>,
     /// Notches turned since the last frame
     pub wheel: f32,
+    /// Part of the screen that takes the pointer, when it is limited
+    pub region: Option<Rect>,
+    /// Something above the screens takes all input
+    pub is_blocked: bool,
+    /// Number that is being typed
+    typed: Option<Typed>,
     pressed: Option<(f32, f32)>,
     released: bool,
     just_pressed: bool,
@@ -67,6 +89,7 @@ impl Ui {
         self.now = now;
         self.is_covered = false;
         self.wants_hand = false;
+        self.region = None;
     }
 
     pub fn end(&mut self) {
@@ -101,8 +124,15 @@ impl Ui {
         self.just_pressed = false;
     }
 
+    fn is_listening(&self) -> bool {
+        !self.is_covered && !self.is_blocked
+    }
+
     pub fn is_over(&self, rect: Rect) -> bool {
-        !self.is_covered && self.pointer.is_some_and(|(x, y)| rect.contains(x, y))
+        self.is_listening()
+            && self
+                .pointer
+                .is_some_and(|(x, y)| rect.contains(x, y) && self.region.is_none_or(|region| region.contains(x, y)))
     }
 
     /// Hover of something that can be clicked.
@@ -113,7 +143,29 @@ impl Ui {
     }
 
     pub fn is_clicked(&mut self, rect: Rect) -> bool {
-        self.is_hot(rect) && self.released && self.pressed.is_some_and(|(x, y)| rect.contains(x, y))
+        self.is_hot(rect) && self.is_released_in(rect)
+    }
+
+    /// Clicked, for an area that does not look like it can be.
+    pub fn is_released_in(&self, rect: Rect) -> bool {
+        self.is_over(rect) && self.released && self.pressed.is_some_and(|(x, y)| rect.contains(x, y))
+    }
+
+    pub fn is_pressed_outside(&self, rect: Rect) -> bool {
+        self.is_listening() && self.just_pressed && !self.is_over(rect)
+    }
+
+    /// Pressed and released outside of `rect`.
+    pub fn is_clicked_outside(&self, rect: Rect) -> bool {
+        self.is_listening()
+            && self.released
+            && !self.is_over(rect)
+            && self.pressed.is_some_and(|(x, y)| !rect.contains(x, y))
+    }
+
+    /// Notches turned over `rect`, which nothing else gets then.
+    pub fn take_wheel(&mut self, rect: Rect) -> f32 {
+        if self.wheel != 0.0 && self.is_over(rect) { std::mem::take(&mut self.wheel) } else { 0.0 }
     }
 
     /// Position of the pointer while it drags what was pressed inside `rect`.
@@ -134,11 +186,73 @@ impl Ui {
     }
 
     pub fn is_key(&self, vk: u16) -> bool {
-        !self.is_covered && self.keys.iter().any(|key| key.vk == vk && !key.is_repeat)
+        self.is_listening() && self.typed.is_none() && self.keys.iter().any(|key| key.vk == vk && !key.is_repeat)
     }
 
     pub fn is_key_or_repeat(&self, vk: u16) -> bool {
-        !self.is_covered && self.keys.iter().any(|key| key.vk == vk)
+        self.is_listening() && self.typed.is_none() && self.keys.iter().any(|key| key.vk == vk)
+    }
+
+    /* ---- Typing ------------------------------------------------------------------- */
+
+    /// Edit a number in a box after it was clicked. Enter or a click elsewhere takes it over.
+    pub fn type_number(&mut self, key: impl Hash, rect: Rect, value: f32) -> Typing {
+        let key = id(key);
+        if self.typed.as_ref().is_none_or(|typed| typed.key != key) {
+            if self.is_clicked(rect) {
+                self.typed = Some(Typed { key, text: format!("{value}"), is_fresh: true });
+            }
+            return Typing::Idle;
+        }
+        let Some(typed) = &mut self.typed else { return Typing::Idle };
+        let mut is_done = false;
+        let mut is_dropped = false;
+        for press in std::mem::take(&mut self.keys) {
+            let letter = match press.vk {
+                vk @ 0x30..=0x39 => char::from(b'0' + (vk - 0x30) as u8),
+                vk @ 0x60..=0x69 => char::from(b'0' + (vk - 0x60) as u8),
+                keys::PERIOD | keys::DECIMAL => '.',
+                keys::BACKSPACE => {
+                    if typed.is_fresh {
+                        typed.text.clear();
+                    }
+                    typed.text.pop();
+                    typed.is_fresh = false;
+                    continue;
+                }
+                keys::ENTER | keys::TAB => {
+                    is_done = true;
+                    continue;
+                }
+                keys::ESCAPE => {
+                    is_dropped = true;
+                    continue;
+                }
+                _ => continue,
+            };
+            if std::mem::take(&mut typed.is_fresh) {
+                typed.text.clear();
+            }
+            if typed.text.len() < 6 {
+                typed.text.push(letter);
+            }
+        }
+        let text = typed.text.clone();
+        let is_left = self.just_pressed && self.pointer.is_some_and(|(x, y)| !rect.contains(x, y));
+        if is_dropped {
+            self.typed = None;
+            return Typing::Idle;
+        }
+        if is_done || is_left {
+            self.typed = None;
+            return text.parse().map_or(Typing::Idle, Typing::Done);
+        }
+        Typing::Open(text)
+    }
+
+    /// The box with the number is no longer shown.
+    pub fn stop_typing(&mut self) {
+        self.typed = None;
     }
 
     /* ---- Animation --------------------------------------------------------------- */
@@ -186,6 +300,24 @@ mod tests {
         ui.on_input(&Input::Pointer { x: 25.0, y: 5.0 });
         ui.on_input(&Input::Button { button: Button::Left, is_down: false });
         assert!(!ui.is_clicked(a) && !ui.is_clicked(b));
+    }
+
+    #[test]
+    fn types_a_number() {
+        let mut ui = Ui::default();
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        ui.on_input(&Input::Pointer { x: 5.0, y: 5.0 });
+        ui.on_input(&Input::Button { button: Button::Left, is_down: true });
+        ui.on_input(&Input::Button { button: Button::Left, is_down: false });
+        assert_eq!(ui.type_number("n", rect, 100.0), Typing::Idle);
+        ui.end();
+        for vk in [0x31, 0x65, keys::PERIOD, 0x35] {
+            ui.on_input(&Input::Key { vk, is_down: true, is_repeat: false });
+        }
+        assert_eq!(ui.type_number("n", rect, 100.0), Typing::Open("15.5".into()));
+        ui.on_input(&Input::Key { vk: keys::ENTER, is_down: true, is_repeat: false });
+        assert!(!ui.is_key(keys::ENTER));
+        assert_eq!(ui.type_number("n", rect, 100.0), Typing::Done(15.5));
     }
 
     #[test]

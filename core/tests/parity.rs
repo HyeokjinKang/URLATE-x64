@@ -6,7 +6,7 @@ use urlate_core::autoplay::AutoPlay;
 use urlate_core::motion::{Point, bullet_angle, bullet_pos, note_progress};
 use urlate_core::pattern::{Pattern, Timing, pattern_hash};
 use urlate_core::play::{Moment, Options, Play};
-use urlate_core::rules::{judge_press, judge_release, judge_wheel, js_round, to_fixed, to_precision};
+use urlate_core::rules::{js_round, judge_press, judge_release, judge_wheel, to_fixed, to_precision};
 use urlate_core::sweep::{BulletSpan, CursorSweep, first_hit};
 
 const CHART: &str = include_str!("fixtures/chart.json");

@@ -3,9 +3,10 @@
 use super::http::{Http, NetError, Request, Response};
 use crate::platform::storage::Storage;
 use serde::de::DeserializeOwned;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const WORKERS: usize = 6;
 const SESSION_FILE: &str = "session";
@@ -84,9 +85,19 @@ impl Link {
     }
 
     pub fn call(&self, method: &str, path: &str, body: Option<&serde_json::Value>) -> Result<Response, NetError> {
+        self.call_as(self.cookie(), method, path, body)
+    }
+
+    pub fn call_as(
+        &self,
+        cookie: Option<String>,
+        method: &str,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<Response, NetError> {
         let url = format!("{}{path}", self.addresses.api);
         let mut headers = vec![("Origin", self.addresses.origin.clone()), ("Accept", "application/json".into())];
-        headers.extend(self.cookie().map(|cookie| ("Cookie", cookie)));
+        headers.extend(cookie.map(|cookie| ("Cookie", cookie)));
         let mut bytes = Vec::new();
         if let Some(body) = body {
             headers.push(("Content-Type", "application/json".into()));
@@ -112,12 +123,7 @@ impl Link {
         self.write_json("POST", path, body)
     }
 
-    fn write_json(
-        &self,
-        method: &str,
-        path: &str,
-        body: &serde_json::Value,
-    ) -> Result<serde_json::Value, NetError> {
+    fn write_json(&self, method: &str, path: &str, body: &serde_json::Value) -> Result<serde_json::Value, NetError> {
         let response = self.call(method, path, Some(body))?;
         if !response.is_ok() {
             return Err(NetError::Status(response.status));
@@ -184,6 +190,8 @@ type Job = Box<dyn FnOnce(&Link) + Send>;
 pub struct Client {
     jobs: Sender<Job>,
     link: Arc<Link>,
+    /// Work that nothing waits for and that is not done yet
+    unfinished: Arc<AtomicUsize>,
 }
 
 /// A value that is on its way.
@@ -246,7 +254,7 @@ impl Client {
                 }
             });
         }
-        Ok(Self { jobs, link })
+        Ok(Self { jobs, link, unfinished: Arc::default() })
     }
 
     pub fn link(&self) -> &Arc<Link> {
@@ -271,6 +279,19 @@ impl Client {
 
     /// Work that nothing waits for.
     pub fn send(&self, work: impl FnOnce(&Link) + Send + 'static) {
-        let _ = self.jobs.send(Box::new(work));
+        let unfinished = self.unfinished.clone();
+        unfinished.fetch_add(1, Ordering::Relaxed);
+        let _ = self.jobs.send(Box::new(move |link| {
+            work(link);
+            unfinished.fetch_sub(1, Ordering::Relaxed);
+        }));
+    }
+
+    /// Wait for the work given to `send`.
+    pub fn finish(&self, limit: Duration) {
+        let start = Instant::now();
+        while self.unfinished.load(Ordering::Relaxed) > 0 && start.elapsed() < limit {
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }

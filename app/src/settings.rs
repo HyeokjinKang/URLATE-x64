@@ -87,8 +87,17 @@ defaults!(
         raw_input: bool = false,
         language: Option<String> = None,
         is_fullscreen: bool = true,
+        has_seen_tutorial: bool = false,
+        /// The mouse settings of the account were taken over once
+        is_adopted: bool = false,
     }
 );
+
+impl Device {
+    /// Where the web pages keep the same options in the settings of the account
+    pub const REMOTE_FIELDS: [(&str, &str); 5] =
+        [("sound", "offset"), ("display", "offset"), ("display", "vsync"), ("input", "sens"), ("input", "rawInput")];
+}
 
 defaults!(
     /// State of the song select, mirrored to the account.

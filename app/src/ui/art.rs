@@ -16,7 +16,8 @@ macro_rules! images {
 macro_rules! icons {
     ($($name:literal),* $(,)?) => {
         const ICONS: &[(&str, &[u8])] =
-            &[$(($name, include_bytes!(concat!("../../../../public/images/icons/", $name, ".svg")))),*];
+            &[$(($name, include_bytes!(concat!("../../../../public/images/icons/", $name, ".svg")))),*,
+              ("supporters", include_bytes!("../../../../public/images/credits/supporters.svg"))];
     };
 }
 
@@ -25,8 +26,11 @@ images![
     "backgrounds/decorations",
     "backgrounds/decorations-option",
     "backgrounds/decorations-advanced",
+    "backgrounds/loading",
     "brand/logo-lite-mark",
     "brand/logo-transparent",
+    "ui/tracks",
+    "icons/note",
     "nav/play",
     "nav/play-active",
     "nav/editor",
@@ -60,11 +64,16 @@ images![
 
 icons![
     "ap",
+    "at-sign",
     "auto",
     "clear",
+    "cursor-pointer",
+    "eye",
+    "eye-closed",
     "fc",
     "github",
     "info-circle",
+    "instagram",
     "medal",
     "medal-solid",
     "minus",
@@ -82,9 +91,13 @@ icons![
     "recent",
     "retry",
     "settings",
+    "soundcloud",
     "star",
+    "telegram-circle",
     "web",
     "x",
+    "xmark-circle-000000",
+    "youtube",
 ];
 
 const DECODERS: usize = 4;
@@ -159,6 +172,12 @@ impl Art {
         self.icons.insert((name, size, is_mask), icon.clone());
         icon
     }
+}
+
+/// Draw a picture that is too large to wait for.
+pub fn draw_large(name: &str, height: u32) -> Option<Texture> {
+    let (_, bytes) = ICONS.iter().find(|(icon, _)| *icon == name)?;
+    render(bytes, height, false)
 }
 
 fn render(svg: &[u8], height: u32, is_mask: bool) -> Option<Texture> {

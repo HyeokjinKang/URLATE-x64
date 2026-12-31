@@ -1,5 +1,6 @@
 //! Texts of the interface, shared with the web pages.
 
+use crate::platform::clock;
 use std::collections::HashMap;
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
@@ -42,12 +43,8 @@ pub struct Lang {
 impl Lang {
     pub fn new(language: Language) -> Self {
         let sources = match language {
-            Language::Korean => {
-                [include_str!("../../../locales/ko.json"), include_str!("../assets/locales/ko.json")]
-            }
-            Language::English => {
-                [include_str!("../../../locales/en.json"), include_str!("../assets/locales/en.json")]
-            }
+            Language::Korean => [include_str!("../../../locales/ko.json"), include_str!("../assets/locales/ko.json")],
+            Language::English => [include_str!("../../../locales/en.json"), include_str!("../assets/locales/en.json")],
         };
         let mut texts = HashMap::new();
         for source in sources {
@@ -60,6 +57,15 @@ impl Lang {
     /// Text of a key, or the key itself when it is missing.
     pub fn get<'a>(&'a self, key: &'a str) -> &'a str {
         self.texts.get(key).map_or(key, String::as_str)
+    }
+
+    /// Day of a time of the server.
+    pub fn date(&self, iso: &str) -> String {
+        match clock::local_date(iso) {
+            Some([year, month, day]) if self.is_korean() => format!("{year}. {month}. {day}."),
+            Some([year, month, day]) => format!("{month}/{day}/{year}"),
+            None => "-".into(),
+        }
     }
 
     pub fn is_korean(&self) -> bool {

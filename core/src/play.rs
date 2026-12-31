@@ -63,14 +63,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self {
-            rate: 1.0,
-            sound_offset: 0.0,
-            display_offset: 0.0,
-            combo_alert_every: 50,
-            best_score: None,
-            auto: false,
-        }
+        Self { rate: 1.0, sound_offset: 0.0, display_offset: 0.0, combo_alert_every: 50, best_score: None, auto: false }
     }
 }
 

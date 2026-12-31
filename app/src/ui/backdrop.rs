@@ -79,8 +79,7 @@ mod tests {
     #[test]
     fn boxes_match_the_gaussian() {
         for sigma in [1.0_f32, 3.3, 10.0] {
-            let variance: f32 =
-                box_radii(sigma).iter().map(|r| ((2 * r + 1) as f32).powi(2) - 1.0).sum::<f32>() / 12.0;
+            let variance: f32 = box_radii(sigma).iter().map(|r| ((2 * r + 1) as f32).powi(2) - 1.0).sum::<f32>() / 12.0;
             assert!((variance.sqrt() - sigma).abs() < 0.35, "{sigma} {}", variance.sqrt());
         }
     }

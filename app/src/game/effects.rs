@@ -108,7 +108,13 @@ fn note_hit(canvas: &mut Canvas, stage: &Stage, p: &ClickEffect, elapsed: f64, b
     scanline(canvas, stage, &style, x, y, elapsed);
     canvas.translate(x, y);
     glow(canvas, stage, &style, elapsed, 1.5 * boost);
-    ring(canvas, stage, &style, elapsed, Ring { life_ms: 500.0, start: 0.9, spread: 1.3 * boost, width: 5.0, alpha: 1.0 });
+    ring(
+        canvas,
+        stage,
+        &style,
+        elapsed,
+        Ring { life_ms: 500.0, start: 0.9, spread: 1.3 * boost, width: 5.0, alpha: 1.0 },
+    );
     dust(canvas, stage, &style, p, elapsed);
     sparks(canvas, stage, &style, p, elapsed);
 }
@@ -235,8 +241,7 @@ fn ring(canvas: &mut Canvas, stage: &Stage, style: &HitStyle, elapsed: f64, ring
     if t >= 1.0 {
         return;
     }
-    let swell =
-        if t < SWELL { ease_out_quad(t / SWELL) } else { 1.0 - ease_in_quad((t - SWELL) / (1.0 - SWELL)) };
+    let swell = if t < SWELL { ease_out_quad(t / SWELL) } else { 1.0 - ease_in_quad((t - SWELL) / (1.0 - SWELL)) };
     let width = ring.width * stage.unit * swell as f32;
     if width <= 0.3 {
         return;
@@ -288,8 +293,7 @@ fn sparks(canvas: &mut Canvas, stage: &Stage, style: &HitStyle, p: &ClickEffect,
         let (ux, uy) = (spark.angle.cos(), spark.angle.sin());
         let from = ((ux * tail) as f32, (uy * tail) as f32);
         let to = ((ux * head) as f32, (uy * head) as f32);
-        let paint =
-            Paint::Linear([from.0, from.1, to.0, to.1], vec![(0.0, style.last.alpha(0.0)), (1.0, WHITE)]);
+        let paint = Paint::Linear([from.0, from.1, to.0, to.1], vec![(0.0, style.last.alpha(0.0)), (1.0, WHITE)]);
         canvas.save();
         canvas.fade(1.0 - ease_in_quad(t) as f32);
         canvas.line(from, to, (1.8 * stage.unit + 0.4) * (1.0 - t as f32), true, paint);
@@ -366,11 +370,8 @@ pub fn judges(canvas: &mut Canvas, fonts: &mut Fonts, stage: &Stage, texts: &[Ju
         let elapsed = stage.now - p.created_ms;
         let letters: Vec<String> = p.judge.name().chars().map(String::from).collect();
         let widths: Vec<f32> = letters.iter().map(|letter| fonts.measure(letter, &style)).collect();
-        let spacing = if is_miss {
-            size * 0.12
-        } else {
-            size * 0.06 * (1.0 - ease_out_cubic((elapsed / 360.0).min(1.0)) as f32)
-        };
+        let spacing =
+            if is_miss { size * 0.12 } else { size * 0.06 * (1.0 - ease_out_cubic((elapsed / 360.0).min(1.0)) as f32) };
         let gaps = (letters.len() - 1) as f32;
         let last_delay = f64::from(gaps) * STAGGER;
         let mut x = -(widths.iter().sum::<f32>() + spacing * gaps) / 2.0;

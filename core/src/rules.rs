@@ -213,9 +213,8 @@ pub fn to_precision(value: f64, digits: usize) -> f64 {
     }
     let exact = format!("{:.*e}", digits + 29, value.abs());
     let (mantissa, exponent) = exact.split_once('e').unwrap_or((&exact, "0"));
-    let rounded: f64 = format!("{:.*}e{exponent}", digits - 1, to_fixed_text(mantissa, digits - 1))
-        .parse()
-        .unwrap_or(value);
+    let rounded: f64 =
+        format!("{:.*}e{exponent}", digits - 1, to_fixed_text(mantissa, digits - 1)).parse().unwrap_or(value);
     rounded.copysign(value)
 }
 

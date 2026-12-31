@@ -4,6 +4,7 @@ use super::effects;
 use super::layers::Layers;
 use super::skin::{DIFFICULTIES, Skin, TUTORIAL};
 use crate::gfx::{Align, Baseline, Canvas, Color, Family, Fonts, Paint, Rect, Style, Texture, WHITE};
+use crate::numbers::with_commas;
 use crate::settings::HiddenJudges;
 use crate::ui::art::Art;
 use crate::ui::ease::EASE;
@@ -127,7 +128,15 @@ impl Renderer {
         self.layers.prepare(fonts, width, height);
     }
 
-    pub fn draw(&mut self, canvas: &mut Canvas, fonts: &mut Fonts, art: &mut Art, size: (f32, f32), play: &Play, view: &View) {
+    pub fn draw(
+        &mut self,
+        canvas: &mut Canvas,
+        fonts: &mut Fonts,
+        art: &mut Art,
+        size: (f32, f32),
+        play: &Play,
+        view: &View,
+    ) {
         let unit = size.0 / 1000.0;
         let skin = self.skin.clone();
         let stage = Stage {
@@ -306,20 +315,14 @@ fn stat(
     let label_size = (h / 90.0).round().max(9.0);
     let value_y = h - (h / 45.0).round();
     let label_y = value_y - value_size * 0.95;
-    let style = Style::new(Family::Montserrat, 500, label_size, WHITE.alpha(0.6))
-        .align(align)
-        .baseline(Baseline::Alphabetic);
+    let style =
+        Style::new(Family::Montserrat, 500, label_size, WHITE.alpha(0.6)).align(align).baseline(Baseline::Alphabetic);
     let label_width = fonts.draw(canvas, label, x, label_y, &style);
     if change.highlight > 0.0 {
         let half = label_size * 0.36;
         let (cx, cy) = (x + label_width + label_size * 0.85, label_y - label_size * 0.32);
         let (rise, color) = if change.is_up { (half * 0.7, UP) } else { (-half * 0.7, DOWN) };
-        canvas.triangle(
-            (cx - half, cy + rise),
-            (cx + half, cy + rise),
-            (cx, cy - rise),
-            color.alpha(change.highlight),
-        );
+        canvas.triangle((cx - half, cy + rise), (cx + half, cy + rise), (cx, cy - rise), color.alpha(change.highlight));
     }
     let style = style.weight(700).size(value_size).color(WHITE.alpha(0.85 + 0.15 * change.highlight));
     fonts.draw(canvas, value, x, value_y, &style);
@@ -387,11 +390,8 @@ fn tap_note(canvas: &mut Canvas, stage: &Stage, grown: f32, ghost: f32) {
 fn flick_note(canvas: &mut Canvas, stage: &Stage, grown: f32, ghost: f32) {
     let w = stage.note * 0.9;
     let skin = &stage.skin.notes[1];
-    let stages = [
-        (grown * 5.0).clamp(0.0, 1.0),
-        ((grown - 0.2) * 1.66).clamp(0.0, 1.0),
-        ((grown - 0.8) * 5.0).clamp(0.0, 1.0),
-    ];
+    let stages =
+        [(grown * 5.0).clamp(0.0, 1.0), ((grown - 0.2) * 1.66).clamp(0.0, 1.0), ((grown - 0.8) * 5.0).clamp(0.0, 1.0)];
     canvas.flick_outline(w, skin.indicator.width * stage.unit, stages, skin.indicator.fill.paint(stage.note));
     canvas.flick(w * grown, 0.0, skin.fill.paint(stage.note));
     if let Some(outline) = &skin.outline {
@@ -626,32 +626,4 @@ fn new_record(canvas: &mut Canvas, fonts: &mut Fonts, stage: &Stage, elapsed: f6
     canvas.restore();
     canvas.rect(Rect::new(w - w * 0.15 * slide, top, w * 0.15 * slide - w * 0.145 * open, tall), NEW_RECORD);
     canvas.restore();
-}
-
-pub fn with_commas(value: i64) -> String {
-    let digits = value.unsigned_abs().to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + 1);
-    if value < 0 {
-        out.push('-');
-    }
-    for (i, digit) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn groups_digits() {
-        assert_eq!(with_commas(0), "0");
-        assert_eq!(with_commas(999), "999");
-        assert_eq!(with_commas(100_000_000), "100,000,000");
-        assert_eq!(with_commas(-1234), "-1,234");
-    }
 }

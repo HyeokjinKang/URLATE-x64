@@ -12,8 +12,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent};
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::Input::Ime::ImmAssociateContext;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, VIRTUAL_KEY, VK_F4, VK_LWIN, VK_RETURN, VK_RWIN,
@@ -39,17 +39,38 @@ pub enum Button {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
-    Key { vk: u16, is_down: bool, is_repeat: bool },
+    Key {
+        vk: u16,
+        is_down: bool,
+        is_repeat: bool,
+    },
     /// A button inside the window, for menus
-    Button { button: Button, is_down: bool },
+    Button {
+        button: Button,
+        is_down: bool,
+    },
     /// A button of the captured mouse, for playing
-    RawButton { button: Button, is_down: bool },
-    Pointer { x: f32, y: f32 },
+    RawButton {
+        button: Button,
+        is_down: bool,
+    },
+    Pointer {
+        x: f32,
+        y: f32,
+    },
     PointerLeft,
     /// Movement of the captured mouse
-    Move { x: f64, y: f64 },
-    Wheel { notches: f32 },
-    Resize { width: u32, height: u32 },
+    Move {
+        x: f64,
+        y: f64,
+    },
+    Wheel {
+        notches: f32,
+    },
+    Resize {
+        width: u32,
+        height: u32,
+    },
     Focus(bool),
     Close,
 }
@@ -170,6 +191,13 @@ impl Remote {
             let _ = ShowWindowAsync(self.hwnd(), SW_SHOW);
         }
     }
+
+    pub fn hide(&self) {
+        // SAFETY: as above
+        unsafe {
+            let _ = ShowWindowAsync(self.hwnd(), SW_HIDE);
+        }
+    }
 }
 
 /* ---- Window thread ------------------------------------------------------------- */
@@ -271,8 +299,7 @@ fn toggle_fullscreen(window: HWND) {
             with_state(|state| state.wanted.is_fullscreen.store(false, Release));
         } else {
             let style = WINDOW_STYLE(GetWindowLongPtrW(window, GWL_STYLE) as u32);
-            let mut placement =
-                WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            let mut placement = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
             let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
             if GetWindowPlacement(window, &mut placement).is_err()
                 || !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mut info).as_bool()
@@ -338,9 +365,8 @@ fn on_raw_input(window: HWND, handle: LPARAM) {
         (f64::from(at.x - center.x), f64::from(at.y - center.y))
     };
     // SAFETY: the union always carries the button flags for mouse reports.
-    let (flags, _) = unsafe {
-        (u32::from(mouse.Anonymous.Anonymous.usButtonFlags), mouse.Anonymous.Anonymous.usButtonData)
-    };
+    let (flags, _) =
+        unsafe { (u32::from(mouse.Anonymous.Anonymous.usButtonFlags), mouse.Anonymous.Anonymous.usButtonData) };
     // SAFETY: plain query.
     let is_swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
     let (first, second) = if is_swapped { (Button::Right, Button::Left) } else { (Button::Left, Button::Right) };
@@ -518,15 +544,8 @@ extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam:
                 unsafe {
                     let area = *(lparam.0 as *const RECT);
                     let (width, height) = (area.right - area.left, area.bottom - area.top);
-                    let _ = SetWindowPos(
-                        window,
-                        None,
-                        area.left,
-                        area.top,
-                        width,
-                        height,
-                        SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
+                    let _ =
+                        SetWindowPos(window, None, area.left, area.top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
                 }
             }
             return LRESULT(0);

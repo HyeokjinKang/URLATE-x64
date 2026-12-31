@@ -2,6 +2,7 @@
 
 #![windows_subsystem = "windows"]
 
+mod account;
 mod app;
 mod args;
 mod audio;
@@ -9,7 +10,10 @@ mod game;
 mod gfx;
 mod keys;
 mod lang;
+mod library;
+mod music;
 mod net;
+mod numbers;
 mod platform;
 mod screens;
 mod script;

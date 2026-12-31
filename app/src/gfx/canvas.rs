@@ -290,10 +290,8 @@ impl Canvas {
     /* ---- Paint -------------------------------------------------------------- */
 
     fn ramp_row(&mut self, stops: &Stops) -> u32 {
-        let key: Vec<u32> = stops
-            .iter()
-            .flat_map(|(at, color)| [(at * 65535.0) as u32, u32::from_le_bytes(color.bytes())])
-            .collect();
+        let key: Vec<u32> =
+            stops.iter().flat_map(|(at, color)| [(at * 65535.0) as u32, u32::from_le_bytes(color.bytes())]).collect();
         if let Some(row) = self.ramp_rows.get(&key) {
             return *row;
         }
@@ -464,12 +462,7 @@ impl Canvas {
         let pad = width / 2.0;
         self.push(
             LINE,
-            [
-                from.0.min(to.0) - pad,
-                from.1.min(to.1) - pad,
-                from.0.max(to.0) + pad,
-                from.1.max(to.1) + pad,
-            ],
+            [from.0.min(to.0) - pad, from.1.min(to.1) - pad, from.0.max(to.0) + pad, from.1.max(to.1) + pad],
             [from.0, from.1, to.0, to.1],
             [pad, f32::from(u8::from(round)), 0.0, 0.0],
             &paint.into(),
@@ -479,12 +472,7 @@ impl Canvas {
     pub fn triangle(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32), paint: impl Into<Paint>) {
         self.push(
             TRIANGLE,
-            [
-                a.0.min(b.0).min(c.0),
-                a.1.min(b.1).min(c.1),
-                a.0.max(b.0).max(c.0),
-                a.1.max(b.1).max(c.1),
-            ],
+            [a.0.min(b.0).min(c.0), a.1.min(b.1).min(c.1), a.0.max(b.0).max(c.0), a.1.max(b.1).max(c.1)],
             [a.0, a.1, b.0, b.1],
             [c.0, c.1, 0.0, 0.0],
             &paint.into(),

@@ -138,14 +138,9 @@ impl Http {
                 TRANSFER_TIMEOUT_MS,
             );
             let decompress = WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE;
-            let _ =
-                WinHttpSetOption(Some(session.0), WINHTTP_OPTION_DECOMPRESSION, Some(&decompress.to_ne_bytes()));
+            let _ = WinHttpSetOption(Some(session.0), WINHTTP_OPTION_DECOMPRESSION, Some(&decompress.to_ne_bytes()));
             let http2 = WINHTTP_PROTOCOL_FLAG_HTTP2;
-            let _ = WinHttpSetOption(
-                Some(session.0),
-                WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL,
-                Some(&http2.to_ne_bytes()),
-            );
+            let _ = WinHttpSetOption(Some(session.0), WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, Some(&http2.to_ne_bytes()));
             Ok(Self { session })
         }
     }
@@ -157,8 +152,7 @@ impl Http {
         let headers: Vec<u16> = headers.encode_utf16().collect();
         // SAFETY: every string and buffer outlives the call it is passed to, and handles are checked.
         unsafe {
-            let connection =
-                Handle::checked(WinHttpConnect(self.session.0, &HSTRING::from(&url.host), url.port, 0))?;
+            let connection = Handle::checked(WinHttpConnect(self.session.0, &HSTRING::from(&url.host), url.port, 0))?;
             let flags = if url.is_secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
             let handle = Handle::checked(WinHttpOpenRequest(
                 connection.0,
@@ -193,11 +187,8 @@ impl Http {
 
     pub fn send(&self, request: &Request) -> Result<Response, NetError> {
         let (_connection, handle) = self.open(request, false)?;
-        let mut response = Response {
-            status: status_of(&handle)?,
-            etag: header(&handle, w!("ETag"), &mut 0),
-            ..Response::default()
-        };
+        let mut response =
+            Response { status: status_of(&handle)?, etag: header(&handle, w!("ETag"), &mut 0), ..Response::default() };
         let mut index = 0;
         while let Some(cookie) = header(&handle, w!("Set-Cookie"), &mut index) {
             response.cookies.push(cookie);
@@ -240,15 +231,8 @@ fn header(handle: &Handle, name: PCWSTR, index: &mut u32) -> Option<String> {
     let mut size = (buffer.len() * 2) as u32;
     // SAFETY: the size is that of the buffer in bytes.
     unsafe {
-        WinHttpQueryHeaders(
-            handle.0,
-            WINHTTP_QUERY_CUSTOM,
-            name,
-            Some(buffer.as_mut_ptr().cast()),
-            &mut size,
-            index,
-        )
-        .ok()?;
+        WinHttpQueryHeaders(handle.0, WINHTTP_QUERY_CUSTOM, name, Some(buffer.as_mut_ptr().cast()), &mut size, index)
+            .ok()?;
         PWSTR(buffer.as_mut_ptr()).to_string().ok()
     }
 }

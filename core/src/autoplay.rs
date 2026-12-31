@@ -166,8 +166,7 @@ impl Planner {
                 best = Some(result);
             }
         }
-        let best =
-            best.unwrap_or(Candidate { route: self.route(start, vec![]), cost: 0.0, fail_at: Some(now) });
+        let best = best.unwrap_or(Candidate { route: self.route(start, vec![]), cost: 0.0, fail_at: Some(now) });
         let check_at = match best.fail_at {
             Some(fail_at) => (fail_at - REPLAN_MS * rate).max(now + (REPLAN_MS / 2.0) * rate),
             None if horizon < end || target.is_none() => horizon - REPLAN_MS * rate,
@@ -237,11 +236,8 @@ impl Planner {
         let k = if d1 + d2 > room { room / (d1 + d2) } else { 1.0 };
         let second = arrive - d2 * k;
         for leave_late in [false, true] {
-            let first = if leave_late {
-                now.max(second - d1 * k)
-            } else {
-                (now + REACTION_MS * rate).min(second - d1 * k)
-            };
+            let first =
+                if leave_late { now.max(second - d1 * k) } else { (now + REACTION_MS * rate).min(second - d1 * k) };
             let legs = vec![
                 Leg { from: start, to: way, start: first, end: first + d1 * k, bend: 0.0 },
                 Leg { from: way, to: goal, start: second, end: arrive, bend: 0.0 },

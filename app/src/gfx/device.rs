@@ -486,14 +486,7 @@ impl Device {
         let view = unsafe {
             self.device.CreateTexture2D(&desc, None, Some(&mut resource))?;
             let resource: ID3D11Texture2D = created(resource)?;
-            self.context.UpdateSubresource(
-                &resource,
-                0,
-                None,
-                texture.pixels.as_ptr().cast(),
-                texture.width() * 4,
-                0,
-            );
+            self.context.UpdateSubresource(&resource, 0, None, texture.pixels.as_ptr().cast(), texture.width() * 4, 0);
             self.device.CreateShaderResourceView(&resource, None, Some(&mut view))?;
             let view = created(view)?;
             self.context.GenerateMips(&view);
@@ -568,24 +561,13 @@ impl Device {
         unsafe {
             if canvas.ramps_dirty {
                 canvas.ramps_dirty = false;
-                context.UpdateSubresource(
-                    &p.ramps,
-                    0,
-                    None,
-                    canvas.ramps.as_ptr().cast(),
-                    (RAMP_WIDTH * 4) as u32,
-                    0,
-                );
+                context.UpdateSubresource(&p.ramps, 0, None, canvas.ramps.as_ptr().cast(), (RAMP_WIDTH * 4) as u32, 0);
             }
             context.UpdateSubresource(&p.constants, 0, None, [width, height, 0.0, 0.0].as_ptr().cast(), 0, 0);
             if !canvas.instances.is_empty() {
                 let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
                 context.Map(&self.instances, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))?;
-                std::ptr::copy_nonoverlapping(
-                    canvas.instances.as_ptr(),
-                    mapped.pData.cast(),
-                    canvas.instances.len(),
-                );
+                std::ptr::copy_nonoverlapping(canvas.instances.as_ptr(), mapped.pData.cast(), canvas.instances.len());
                 context.Unmap(&self.instances, 0);
             }
 
@@ -611,14 +593,13 @@ impl Device {
             context.PSSetShaderResources(1, Some(&[Some(p.glyphs_view.clone()), Some(p.ramps_view.clone())]));
 
             for batch in &canvas.batches {
-                let clip = batch.clip.map_or(RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 }, |c| {
-                    RECT {
+                let clip =
+                    batch.clip.map_or(RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 }, |c| RECT {
                         left: c.x.round() as i32,
                         top: c.y.round() as i32,
                         right: c.right().round() as i32,
                         bottom: c.bottom().round() as i32,
-                    }
-                });
+                    });
                 context.RSSetScissorRects(Some(&[clip]));
                 if batch.is_frost {
                     if self.behind.is_none() {

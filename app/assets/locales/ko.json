@@ -1,3 +1,13 @@
 {
-  "play_load_failed": "불러오지 못했습니다. Esc를 눌러 돌아가세요."
+  "play_load_failed": "불러오지 못했습니다. Esc를 눌러 돌아가세요.",
+  "tracks_failed": "곡 목록을 불러오지 못했습니다. 다시 시도하려면 클릭하세요.",
+  "ranking_failed": "랭킹을 불러오지 못했습니다.",
+  "profile_failed": "프로필을 불러오지 못했습니다.",
+  "press_any": "계속하려면 아무 키나 누르거나 클릭하세요.",
+  "login": "로그인",
+  "guest": "게스트",
+  "fullscreen": "전체 화면",
+  "welcome_title": "URLATE에 오신 것을 환영합니다!",
+  "session_expired_title": "로그아웃되었습니다",
+  "session_expired": "로그인이 만료되었습니다. 기록을 저장하려면 다시 로그인하세요."
 }

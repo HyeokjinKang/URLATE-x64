@@ -52,12 +52,7 @@ impl Color {
 
     pub fn mix(self, other: Self, t: f32) -> Self {
         let lerp = |a: f32, b: f32| a + (b - a) * t;
-        Self {
-            r: lerp(self.r, other.r),
-            g: lerp(self.g, other.g),
-            b: lerp(self.b, other.b),
-            a: lerp(self.a, other.a),
-        }
+        Self { r: lerp(self.r, other.r), g: lerp(self.g, other.g), b: lerp(self.b, other.b), a: lerp(self.a, other.a) }
     }
 
     pub fn array(self) -> [f32; 4] {

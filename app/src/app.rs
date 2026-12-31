@@ -1,23 +1,31 @@
 //! State shared by the screens and the loop that runs them.
 
+use crate::account::{Account, News};
 use crate::args::Args;
 use crate::audio::{Audio, Group};
 use crate::gfx::device::{Device, Driver};
-use crate::gfx::{Canvas, Fonts};
+use crate::gfx::{Canvas, Color, Fonts, Rect, Style};
+use crate::keys;
 use crate::lang::{Lang, Language};
+use crate::library::Library;
+use crate::music::Music;
 use crate::net::client::{Client, Task};
 use crate::platform::clock;
 use crate::platform::storage::Storage;
 use crate::platform::window::{Capture, Input, Pointer, Remote, Stamped};
+use crate::screens::intro::IntroScreen;
 use crate::script::{Command, Script};
 use crate::settings::{self, Settings};
 use crate::sounds::Sounds;
 use crate::ui::art::Art;
+use crate::ui::dialog::Dialog;
+use crate::ui::pictures::Pictures;
 use crate::ui::pointer::Ui;
+use crate::ui::popup::Popup;
 use crate::ui::toast::Toasts;
 use crate::ui::volume::VolumePill;
 use std::path::PathBuf;
-use crate::{keys, screens};
+use std::time::Duration;
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::Threading::WaitForMultipleObjects;
@@ -29,6 +37,8 @@ const SAVE_DELAY_MS: f64 = 1000.0;
 /// Shortest time between frames without vertical sync
 const FRAME_LIMIT_MS: f64 = 1.0;
 const FPS_INTERVAL_MS: f64 = 500.0;
+/// Longest wait for unsent data after the window was closed
+const QUIT_WAIT: Duration = Duration::from_secs(5);
 
 pub trait Screen {
     /// Input as soon as it arrives. Menus read it from `Game::ui` instead.
@@ -68,15 +78,21 @@ pub struct Game {
     pub canvas: Canvas,
     pub fonts: Fonts,
     pub art: Art,
+    pub pictures: Pictures,
     pub audio: Audio,
     pub sounds: Sounds,
+    pub music: Music,
     pub ui: Ui,
     pub lang: Lang,
     pub client: Client,
+    pub account: Account,
+    pub library: Library,
     pub settings: Settings,
     pub device: settings::Device,
     pub select: settings::Select,
     pub toasts: Toasts,
+    pub popup: Popup,
+    pub dialog: Dialog,
     pub volume: VolumePill,
     pub capture: Capture,
     pub pointer: Pointer,
@@ -125,6 +141,89 @@ impl Game {
         storage.save(SETTINGS_FILE, &self.settings);
         storage.save(DEVICE_FILE, &self.device);
         storage.save(SELECT_FILE, &self.select);
+        self.account.send_settings(&self.client, &self.settings);
+    }
+
+    /// Keep the state of the song select, here and with the account.
+    pub fn save_select(&mut self) {
+        self.storage().save(SELECT_FILE, &self.select);
+        self.account.send_select(&self.client, &self.select);
+    }
+
+    /// Notches turned over `rect`, in the direction chosen in the settings.
+    pub fn take_turn(&mut self, rect: Rect) -> f32 {
+        let turned = self.ui.take_wheel(rect);
+        if self.settings.input.wheel_reverse != 0 { -turned } else { turned }
+    }
+
+    /* ---- Drawing ---------------------------------------------------------------- */
+
+    /// Draw a line of text and return its width.
+    pub fn write(&mut self, text: &str, x: f32, y: f32, style: &Style) -> f32 {
+        self.fonts.draw(&mut self.canvas, text, x, y, style)
+    }
+
+    /// Draw a text of the interface and return its width.
+    pub fn say(&mut self, key: &str, x: f32, y: f32, style: &Style) -> f32 {
+        self.fonts.draw(&mut self.canvas, self.lang.get(key), x, y, style)
+    }
+
+    pub fn icon(&mut self, name: &'static str, cx: f32, cy: f32, height: f32, ink: Color) {
+        let icon = self.art.icon(name, height);
+        let rect = Rect::centered(cx, cy, height * icon.ratio(), height);
+        self.canvas.image_with(&icon, rect, [0.0, 0.0, 1.0, 1.0], 0.0, ink);
+    }
+
+    /* ---- Account ----------------------------------------------------------------- */
+
+    /// Take in what arrived since the last frame.
+    fn update(&mut self) {
+        self.music.update(&mut self.audio, &self.client, self.now);
+        if self.library.update() {
+            self.library.sort(self.select.sort, self.select.difficulty_selection);
+        }
+        match self.account.update(&self.client) {
+            Some(News::Arrived | News::Failed) => self.use_account(),
+            Some(News::Expired) => {
+                self.library.open_local_records(&self.client.link().storage);
+                let (title, message) = (self.lang.get("session_expired_title"), self.lang.get("session_expired"));
+                self.dialog.tell(self.now, title, message);
+            }
+            None => {}
+        }
+    }
+
+    fn use_account(&mut self) {
+        if let Some(settings) = self.account.settings() {
+            if !self.device.is_adopted {
+                self.device.is_adopted = true;
+                self.device.sens = settings.input.sens;
+                self.device.raw_input = settings.input.raw_input;
+            }
+            self.settings = settings;
+            self.apply_volume();
+            self.save_soon();
+        }
+        if let Some(nickname) = self.account.nickname() {
+            self.library.records.clear();
+            self.library.fetch_records(&self.client, nickname);
+        }
+        self.library.forget_board();
+    }
+
+    pub fn sign_out(&mut self) {
+        self.account.sign_out(&self.client);
+        self.library.forget_board();
+        self.library.open_local_records(&self.client.link().storage);
+    }
+
+    pub fn sign_in(&mut self) {}
+
+    /// Remember that the tutorial was played or declined.
+    pub fn finish_tutorial(&mut self) {
+        self.device.has_seen_tutorial = true;
+        self.account.finish_tutorial(&self.client);
+        self.save_soon();
     }
 
     /// Turn the master volume by one notch and show it.
@@ -138,6 +237,12 @@ impl Game {
     /// What lies above every screen.
     fn draw_overlays(&mut self) {
         let size = (self.w, self.h);
+        self.ui.region = None;
+        self.ui.cover(false);
+        self.ui.is_blocked = self.dialog.is_open();
+        self.popup.draw(&mut self.canvas, &mut self.fonts, &mut self.ui, self.u);
+        self.ui.is_blocked = false;
+        self.dialog.draw(&mut self.canvas, &mut self.fonts, &mut self.ui, self.u);
         let label = self.lang.get("volume").to_owned();
         let volume = self.settings.sound.volume.master;
         let changed = self.volume.draw(&mut self.canvas, &mut self.fonts, &mut self.ui, &label, volume, size);
@@ -211,7 +316,7 @@ impl App {
         let client = Client::new(args.addresses, storage).map_err(|error| error.to_string())?;
         client.send(|link| link.storage.trim_cache());
 
-        let game = Game {
+        let mut game = Game {
             now: clock::now_ms(),
             w: size.0 as f32,
             h: size.1 as f32,
@@ -219,15 +324,21 @@ impl App {
             canvas: Canvas::default(),
             fonts: Fonts::new(),
             art: Art::new(),
+            pictures: Pictures::default(),
             audio: Audio::new(),
             sounds: Sounds::new(),
+            music: Music::default(),
             ui: Ui::default(),
             lang: Lang::new(language),
             client,
+            account: Account::default(),
+            library: Library::default(),
             settings,
             device: local,
             select,
             toasts: Toasts::default(),
+            popup: Popup::default(),
+            dialog: Dialog::default(),
             volume: VolumePill::default(),
             capture: Capture::None,
             pointer: Pointer::Arrow,
@@ -237,8 +348,13 @@ impl App {
             remote,
         };
         game.apply_volume();
+        game.account.load(&game.client);
+        if !game.account.is_loading() {
+            game.library.open_local_records(&game.client.link().storage);
+        }
+        game.library.load(&game.client);
         Ok(Self {
-            screen: screens::first(&game),
+            screen: Box::new(IntroScreen::new(&mut game)),
             game,
             device,
             device_id: 1,
@@ -263,7 +379,9 @@ impl App {
                 self.frame();
             }
         }
+        self.game.remote.hide();
         self.game.save();
+        self.game.client.finish(QUIT_WAIT);
     }
 
     /// Sleep until there is input or room for a frame. Returns whether it is the latter.
@@ -345,9 +463,11 @@ impl App {
             self.frames_since = game.now;
         }
 
+        game.update();
         game.canvas.begin();
         game.fonts.begin();
         game.ui.begin(game.now);
+        game.ui.is_blocked = game.popup.is_open() || game.dialog.is_open();
         game.pointer = Pointer::Arrow;
         game.capture = Capture::None;
         let next = self.screen.frame(game);

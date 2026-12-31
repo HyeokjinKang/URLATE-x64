@@ -1,8 +1,8 @@
 //! Windows specifics: the window, input and time.
 
 pub mod clock;
-pub mod window;
 pub mod storage;
+pub mod window;
 
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 use windows::core::{HSTRING, w};

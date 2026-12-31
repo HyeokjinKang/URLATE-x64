@@ -176,7 +176,14 @@ pub fn open_in_browser(url: &str) {
     }
     // SAFETY: the strings outlive the call.
     unsafe {
-        ShellExecuteW(None, w!("open"), &windows::core::HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &windows::core::HSTRING::from(url),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
     }
 }
 
