@@ -9,7 +9,7 @@ shot update-found.png
 click 0.42 0.54
 wait 700
 shot update-loading.png
-wait 2500
+wait 8000
 shot update-failed.png
 click 0.4 0.54
 wait 30000

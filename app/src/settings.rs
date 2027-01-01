@@ -1,5 +1,6 @@
 //! Options of the player. `Settings` follow the account, `Local` stay on this computer.
 
+use crate::audio::Output;
 use crate::platform::display::{Screen, ScreenMode, Size};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -82,6 +83,7 @@ defaults!(
     /// What depends on the computer rather than on the player.
     Device {
         sound_offset: f64 = 0.0,
+        sound_output: Output = Output::default(),
         display_offset: f64 = 0.0,
         vsync: bool = true,
         sens: f64 = 1.0,

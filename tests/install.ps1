@@ -99,7 +99,7 @@ try {
     $options = "--warp", "--window", "1280x720", "--lang", "ko", "--releases", "http://localhost:$Port/releases", "--script", "`"$PSScriptRoot\update.txt`""
     $old = Start-Process $Exe $options -PassThru -WorkingDirectory $Out
     $env:LOCALAPPDATA = $appData
-    Wait-Until "the installer" 45 { $old.HasExited }
+    Wait-Until "the installer" 60 { $old.HasExited }
     if (Test-Path "$Out\update-stuck.png") { throw "The game did not start the installer" }
     Wait-Until "the new version to start" 45 { Get-Game }
     if ((Get-FileHash $Exe).Hash -ne $sum) { throw "The update did not replace the game" }

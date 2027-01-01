@@ -3,14 +3,15 @@
 use super::sync::{Kind as SyncKind, Sync};
 use super::{Go, View, page};
 use crate::app::Game;
-use crate::audio::Group;
+use crate::audio::{self, Group, Mode, Output, State};
 use crate::gfx::{Color, Rect, WHITE};
 use crate::lang::Language;
 use crate::platform::display::{Screen, ScreenMode, Size};
 use crate::screens::play::Setup;
 use crate::settings::HIT_SOUNDS;
 use crate::ui::controls::{
-    At, DARK, INK, Kind, Range, button, button_width, chip, icon_button, range, select, still_select, toggle,
+    At, DARK, INK, Kind, Range, button, button_width, chip, icon_button, range, select, select_rect, still_select,
+    toggle, wide_select_rect,
 };
 use crate::ui::ease::EASE;
 use crate::ui::scroll::{Look, Scroll};
@@ -21,6 +22,14 @@ const LANGUAGES: [(&str, Language); 2] = [("한국어", Language::Korean), ("Eng
 const DETAIL_LANGUAGES: [&str; 2] = ["original", "english"];
 const SCREEN_MODES: [(&str, ScreenMode); 3] =
     [("fullscreen", ScreenMode::Fullscreen), ("borderless", ScreenMode::Borderless), ("window", ScreenMode::Window)];
+/// Names and hints of the ways to the speakers
+/// The modes carry the names of their APIs in every language
+const SOUND_MODES: [(&str, &str, Mode); 4] = [
+    ("WASAPI Shared", "sound_shared_hint", Mode::Shared),
+    ("WASAPI Shared (RAW)", "sound_raw_hint", Mode::Raw),
+    ("WASAPI Exclusive", "sound_exclusive_hint", Mode::Exclusive),
+    ("ASIO®", "sound_asio_hint", Mode::Asio),
+];
 const ALBUM_SIZES: [u32; 3] = [100, 75, 50];
 const BIT_RATES: [&str; 3] = ["96kbps", "128kbps", "192kbps"];
 const HIT_SOUND_NAMES: [&str; 6] =
@@ -56,6 +65,8 @@ pub struct Options {
     heights: [f32; TABS.len()],
     /// When the preview of the hit sound began, and how many hold sounds followed
     preview: Option<(f64, usize)>,
+    /// Names of the installed ASIO drivers
+    drivers: Vec<String>,
 }
 
 /* ---- Layout ------------------------------------------------------------------------ */
@@ -135,7 +146,13 @@ fn position<T: PartialEq>(options: &[T], value: &T) -> usize {
 
 impl Options {
     pub fn new(_game: &Game) -> Self {
-        Self { tab: 0, scrolls: Default::default(), heights: Default::default(), preview: None }
+        Self {
+            tab: 0,
+            scrolls: Default::default(),
+            heights: Default::default(),
+            preview: None,
+            drivers: audio::drivers(),
+        }
     }
 
     fn draw_tabs(&mut self, game: &mut Game) {
@@ -227,7 +244,7 @@ impl Options {
         let at = panel.row(game, "screen_mode");
         let names = texts(game, &SCREEN_MODES.map(|(name, _)| name));
         let current = position(&SCREEN_MODES.map(|(_, mode)| mode), &screen.mode);
-        if let Some(i) = still_select(game, "screen mode", at, &names, current, true) {
+        if let Some(i) = still_select(game, "screen mode", select_rect(game, at), &names, current, true) {
             game.use_screen(Screen { mode: SCREEN_MODES[i].1, ..screen });
         }
         let at = panel.row(game, "resolution");
@@ -236,7 +253,9 @@ impl Options {
         let size = cover.size.filter(|_| !is_window).unwrap_or((game.w as u32, game.h as u32));
         let sizes: Vec<Size> = if is_window { vec![size] } else { cover.sizes };
         let names: Vec<String> = sizes.iter().map(|(width, height)| format!("{width} × {height}")).collect();
-        if let Some(i) = still_select(game, "screen size", at, &names, position(&sizes, &size), !is_window) {
+        if let Some(i) =
+            still_select(game, "screen size", select_rect(game, at), &names, position(&sizes, &size), !is_window)
+        {
             game.use_screen(Screen { size: Some(sizes[i]), ..screen });
         }
         panel.switch(game, "vsync", |game| &mut game.device.vsync);
@@ -283,7 +302,53 @@ impl Options {
         }
         let at = panel.row(game, "offset");
         let label = format!("{}ms", game.device.sound_offset);
-        button(game, "offset", at, &label, Kind::Arrow).then(|| Go::Open(Box::new(Sync::new(game, SyncKind::Offset))))
+        let is_clicked = button(game, "offset", at, &label, Kind::Arrow);
+        self.draw_output(game, panel);
+        is_clicked.then(|| Go::Open(Box::new(Sync::new(game, SyncKind::Offset))))
+    }
+
+    /// The way to the speakers, and how long it takes.
+    fn draw_output(&mut self, game: &mut Game, panel: &mut Panel) {
+        let output = game.device.sound_output.clone();
+        let count = if self.drivers.is_empty() { SOUND_MODES.len() - 1 } else { SOUND_MODES.len() };
+        let modes = &SOUND_MODES[..count];
+        let current = modes.iter().position(|(_, _, mode)| *mode == output.mode).unwrap_or(0);
+        let (_, hint, mode) = modes[current];
+        let is_asio = mode == Mode::Asio;
+        panel.card(game, "sound_output", "", if is_asio { 4.0 } else { 2.0 });
+        let at = panel.row_with_hint(game, "sound_mode", hint);
+        let names: Vec<String> = modes.iter().map(|(name, _, _)| (*name).to_owned()).collect();
+        let area = wide_select_rect(game, at, &names);
+        if let Some(i) = still_select(game, "sound mode", area, &names, current, true) {
+            game.use_output(Output { mode: modes[i].2, ..output.clone() });
+        }
+        if is_asio {
+            // Steinberg asks for its logo wherever ASIO is turned on
+            let logo = game.art.image("brand/asio-compatible");
+            let width = area.h * logo.ratio();
+            game.canvas.image(&logo, Rect::new(area.x - u_gap(game) - width, area.y, width, area.h));
+            let at = panel.row(game, "sound_driver");
+            let current = self.drivers.iter().position(|name| Some(name) == output.driver.as_ref()).unwrap_or(0);
+            if let Some(i) = still_select(game, "sound driver", select_rect(game, at), &self.drivers, current, true) {
+                game.use_output(Output { mode, driver: Some(self.drivers[i].clone()) });
+            }
+            let at = panel.row(game, "sound_panel");
+            let label = game.lang.get("sound_panel_open").to_owned();
+            if button(game, "sound panel", at, &label, Kind::Arrow) {
+                game.audio.open_driver_panel();
+            }
+        }
+        let state = game.audio.state();
+        let at = match state {
+            State::Silent => panel.row_with_hint(game, "sound_latency", "sound_silent"),
+            State::On(used) if used != mode => panel.row_with_hint(game, "sound_latency", "sound_refused"),
+            _ => panel.row(game, "sound_latency"),
+        };
+        let latency = match state {
+            State::On(_) => format!("{:.1}ms", game.audio.latency_ms()),
+            _ => "-".to_owned(),
+        };
+        game.write(&latency, at.right, at.cy, &text(700, game.u.vh(2.0), INK).right().tabular());
     }
 
     fn draw_input(&mut self, game: &mut Game, panel: &mut Panel) {
