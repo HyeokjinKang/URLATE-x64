@@ -18,6 +18,8 @@ const DANGER_HOVER: Color = Color::rgb(0xD65151);
 
 const HEIGHT_VH: f32 = 4.8;
 const WIDTH_VW: f32 = 12.0;
+/// Width of a select box that is not for its text
+const SELECT_SPACE_VW: f32 = 4.1;
 /// Opacity of a control that is off
 const OFF_ALPHA: f32 = 0.4;
 
@@ -44,8 +46,17 @@ pub fn select_rect(game: &Game, at: At) -> Rect {
     box_at(game, at, game.u.vw(WIDTH_VW))
 }
 
+/// Place of a select box that is wide enough for all of its options.
+pub fn wide_select_rect(game: &mut Game, at: At, options: &[String]) -> Rect {
+    let style = text(600, game.u.vh(1.8), INK);
+    let longest = options.iter().map(|option| game.fonts.measure(option, &style)).fold(0.0, f32::max);
+    let width = (longest + game.u.vw(SELECT_SPACE_VW)).ceil();
+    box_at(game, at, width.max(game.u.vw(WIDTH_VW)))
+}
+
 pub fn select(game: &mut Game, key: impl Hash + Copy, at: At, options: &[String], selected: usize) -> Option<usize> {
-    let rect = select_box(game, key, at, options, selected, true);
+    let rect = select_rect(game, at);
+    select_box(game, key, rect, options, selected, true);
     let turned = game.take_turn(rect);
     let picked = if turned == 0.0 {
         game.popup.take(key)?
@@ -61,7 +72,7 @@ pub fn select(game: &mut Game, key: impl Hash + Copy, at: At, options: &[String]
 pub fn still_select(
     game: &mut Game,
     key: impl Hash + Copy,
-    at: At,
+    rect: Rect,
     options: &[String],
     selected: usize,
     is_on: bool,
@@ -69,20 +80,12 @@ pub fn still_select(
     let on = game.ui.fade(("select on", super::pointer::id(key)), is_on, 200.0, EASE);
     game.canvas.save();
     game.canvas.fade(OFF_ALPHA + (1.0 - OFF_ALPHA) * on);
-    select_box(game, key, at, options, selected, is_on);
+    select_box(game, key, rect, options, selected, is_on);
     game.canvas.restore();
     game.popup.take(key).filter(|picked| is_on && *picked != selected)
 }
 
-fn select_box(
-    game: &mut Game,
-    key: impl Hash + Copy,
-    at: At,
-    options: &[String],
-    selected: usize,
-    is_on: bool,
-) -> Rect {
-    let rect = select_rect(game, at);
+fn select_box(game: &mut Game, key: impl Hash + Copy, rect: Rect, options: &[String], selected: usize, is_on: bool) {
     let is_hot = is_on && game.ui.is_hot(rect);
     let hover = game.ui.fade(("select", super::pointer::id(key)), is_hot, 200.0, EASE);
     let radius = 10.0 * game.u.px(1.0);
@@ -94,13 +97,12 @@ fn select_box(
     game.canvas.image_with(&icon, area, [0.0, 0.0, 1.0, 1.0], 0.0, INK);
     let style = text(600, game.u.vh(1.8), INK);
     let current = options.get(selected).map_or("", String::as_str);
-    let shown = game.fonts.ellipsize(current, &style, rect.w - game.u.vw(4.1));
+    let shown = game.fonts.ellipsize(current, &style, rect.w - game.u.vw(SELECT_SPACE_VW));
     game.fonts.draw(&mut game.canvas, &shown, rect.x + game.u.vw(1.1), rect.cy(), &style);
 
     if is_on && game.ui.is_clicked(rect) {
         game.popup.open(game.now, key, rect, options.to_vec(), selected);
     }
-    rect
 }
 
 pub fn button_width(game: &mut Game, label: &str, kind: Kind) -> f32 {

@@ -59,14 +59,14 @@ A release without the installer of its own version, such as after step 1 was for
 
 ## Sound output
 
-Chosen in the settings under `Sound`, next to the delay that is measured for it. When the device refuses a mode, the shared one is used and the settings say so.
+Chosen in the settings under `Sound`, next to the delay that is measured for it. When the device refuses a mode, WASAPI Shared is used and the settings say so.
 
-| Mode         | Meaning                                                                                                     |
-| ------------ | ----------------------------------------------------------------------------------------------------------- |
-| Shared       | WASAPI with the shortest period of the driver. Other programs can be heard as well                          |
-| Shared (RAW) | As above, without the effects of the driver, on devices that can leave them out                             |
-| Exclusive    | WASAPI without the mixer of Windows. Other programs are silent on the device while the game is open         |
-| ASIO®        | Through an installed 64-bit ASIO driver, which sets the buffer size. Only offered where there is a driver   |
+| Mode                | Meaning                                                                                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------- |
+| WASAPI Shared       | The shortest period of the driver. Other programs can be heard as well                                    |
+| WASAPI Shared (RAW) | As above, without the effects of the driver, on devices that can leave them out                           |
+| WASAPI Exclusive    | Without the mixer of Windows. Other programs are silent on the device while the game is open              |
+| ASIO®               | Through an installed 64-bit ASIO driver, which sets the buffer size. Only offered where there is a driver |
 
 ## Options
 

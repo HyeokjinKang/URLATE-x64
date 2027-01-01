@@ -11,7 +11,7 @@ use crate::screens::play::Setup;
 use crate::settings::HIT_SOUNDS;
 use crate::ui::controls::{
     At, DARK, INK, Kind, Range, button, button_width, chip, icon_button, range, select, select_rect, still_select,
-    toggle,
+    toggle, wide_select_rect,
 };
 use crate::ui::ease::EASE;
 use crate::ui::scroll::{Look, Scroll};
@@ -23,11 +23,12 @@ const DETAIL_LANGUAGES: [&str; 2] = ["original", "english"];
 const SCREEN_MODES: [(&str, ScreenMode); 3] =
     [("fullscreen", ScreenMode::Fullscreen), ("borderless", ScreenMode::Borderless), ("window", ScreenMode::Window)];
 /// Names and hints of the ways to the speakers
+/// The modes carry the names of their APIs in every language
 const SOUND_MODES: [(&str, &str, Mode); 4] = [
-    ("sound_shared", "sound_shared_hint", Mode::Shared),
-    ("sound_raw", "sound_raw_hint", Mode::Raw),
-    ("sound_exclusive", "sound_exclusive_hint", Mode::Exclusive),
-    ("sound_asio", "sound_asio_hint", Mode::Asio),
+    ("WASAPI Shared", "sound_shared_hint", Mode::Shared),
+    ("WASAPI Shared (RAW)", "sound_raw_hint", Mode::Raw),
+    ("WASAPI Exclusive", "sound_exclusive_hint", Mode::Exclusive),
+    ("ASIO®", "sound_asio_hint", Mode::Asio),
 ];
 const ALBUM_SIZES: [u32; 3] = [100, 75, 50];
 const BIT_RATES: [&str; 3] = ["96kbps", "128kbps", "192kbps"];
@@ -243,7 +244,7 @@ impl Options {
         let at = panel.row(game, "screen_mode");
         let names = texts(game, &SCREEN_MODES.map(|(name, _)| name));
         let current = position(&SCREEN_MODES.map(|(_, mode)| mode), &screen.mode);
-        if let Some(i) = still_select(game, "screen mode", at, &names, current, true) {
+        if let Some(i) = still_select(game, "screen mode", select_rect(game, at), &names, current, true) {
             game.use_screen(Screen { mode: SCREEN_MODES[i].1, ..screen });
         }
         let at = panel.row(game, "resolution");
@@ -252,7 +253,9 @@ impl Options {
         let size = cover.size.filter(|_| !is_window).unwrap_or((game.w as u32, game.h as u32));
         let sizes: Vec<Size> = if is_window { vec![size] } else { cover.sizes };
         let names: Vec<String> = sizes.iter().map(|(width, height)| format!("{width} × {height}")).collect();
-        if let Some(i) = still_select(game, "screen size", at, &names, position(&sizes, &size), !is_window) {
+        if let Some(i) =
+            still_select(game, "screen size", select_rect(game, at), &names, position(&sizes, &size), !is_window)
+        {
             game.use_screen(Screen { size: Some(sizes[i]), ..screen });
         }
         panel.switch(game, "vsync", |game| &mut game.device.vsync);
@@ -314,19 +317,19 @@ impl Options {
         let is_asio = mode == Mode::Asio;
         panel.card(game, "sound_output", "", if is_asio { 4.0 } else { 2.0 });
         let at = panel.row_with_hint(game, "sound_mode", hint);
-        let names: Vec<String> = modes.iter().map(|(name, _, _)| game.lang.get(name).to_owned()).collect();
-        if let Some(i) = still_select(game, "sound mode", at, &names, current, true) {
+        let names: Vec<String> = modes.iter().map(|(name, _, _)| (*name).to_owned()).collect();
+        let area = wide_select_rect(game, at, &names);
+        if let Some(i) = still_select(game, "sound mode", area, &names, current, true) {
             game.use_output(Output { mode: modes[i].2, ..output.clone() });
         }
         if is_asio {
             // Steinberg asks for its logo wherever ASIO is turned on
             let logo = game.art.image("brand/asio-compatible");
-            let select = select_rect(game, at);
-            let width = select.h * logo.ratio();
-            game.canvas.image(&logo, Rect::new(select.x - u_gap(game) - width, select.y, width, select.h));
+            let width = area.h * logo.ratio();
+            game.canvas.image(&logo, Rect::new(area.x - u_gap(game) - width, area.y, width, area.h));
             let at = panel.row_with_hint(game, "sound_driver", "asio_trademark");
             let current = self.drivers.iter().position(|name| Some(name) == output.driver.as_ref()).unwrap_or(0);
-            if let Some(i) = still_select(game, "sound driver", at, &self.drivers, current, true) {
+            if let Some(i) = still_select(game, "sound driver", select_rect(game, at), &self.drivers, current, true) {
                 game.use_output(Output { mode, driver: Some(self.drivers[i].clone()) });
             }
             let at = panel.row_with_hint(game, "sound_panel", "sound_panel_hint");
