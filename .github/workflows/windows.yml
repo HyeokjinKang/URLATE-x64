@@ -57,6 +57,12 @@ jobs:
             ./tests/smoke.ps1 -Exe target/$env:TARGET/release/urlate.exe -Out smoke
           }
 
+      - name: Install and update
+        timeout-minutes: 5
+        run: |
+          $setup = ./installer/build.ps1 -Exe target/$env:TARGET/${{ env.IS_CHECK == 'true' && 'debug' || 'release' }}/urlate.exe
+          ./tests/install.ps1 -Setup $setup -Out smoke
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v7
@@ -65,10 +71,10 @@ jobs:
           path: smoke
           retention-days: 14
 
-      - name: Upload game
+      - name: Upload installer
         if: env.IS_CHECK == 'false'
         uses: actions/upload-artifact@v7
         with:
           name: urlate-windows-x64
-          path: target/x86_64-pc-windows-msvc/release/urlate.exe
+          path: target/installer/*-setup.exe
           if-no-files-found: error

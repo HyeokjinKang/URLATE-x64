@@ -186,6 +186,11 @@ impl Http {
     }
 
     pub fn send(&self, request: &Request) -> Result<Response, NetError> {
+        self.send_watched(request, |_| {})
+    }
+
+    /// Send a request and tell how many bytes have arrived while the answer is read.
+    pub fn send_watched(&self, request: &Request, mut on_read: impl FnMut(usize)) -> Result<Response, NetError> {
         let (_connection, handle) = self.open(request, false)?;
         let mut response =
             Response { status: status_of(&handle)?, etag: header(&handle, w!("ETag"), &mut 0), ..Response::default() };
@@ -204,6 +209,7 @@ impl Http {
             if read == 0 {
                 return Ok(response);
             }
+            on_read(response.body.len());
         }
     }
 }

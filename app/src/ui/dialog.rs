@@ -27,6 +27,8 @@ pub struct Question {
     pub is_waiting: bool,
     /// Only a button closes it
     pub is_required: bool,
+    /// Share of the work that is done, for a bar above the buttons
+    pub progress: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +85,14 @@ impl Dialog {
         }
     }
 
+    /// Move the bar of a question.
+    pub fn set_progress(&mut self, key: impl Hash, share: f32) {
+        let key = id(key);
+        if let Some(open) = self.open.as_mut().filter(|open| open.key == key) {
+            open.question.progress = Some(share);
+        }
+    }
+
     pub fn take(&mut self, key: impl Hash) -> Option<Answer> {
         let key = id(key);
         Some(self.answer.take_if(|(from, _)| *from == key)?.1)
@@ -119,6 +129,10 @@ impl Dialog {
             pad * 2.0 - 4.0 * px + title_line * titles.len() as f32 + space + message_line * lines.len() as f32;
         if rows > 0 {
             height += gap + choice_height * rows as f32;
+        }
+        let bar_height = 6.0 * px;
+        if question.progress.is_some() {
+            height += gap + bar_height;
         }
         if !question.buttons.is_empty() {
             height += gap + button_height;
@@ -169,6 +183,14 @@ impl Dialog {
                 }
             }
             y += choice_height * rows as f32;
+        }
+        if let Some(share) = question.progress {
+            y += gap;
+            let bar = Rect::new(rect.x + pad, y, inner, bar_height);
+            canvas.round_rect(bar, bar_height / 2.0, FILL);
+            let width = (inner * share.clamp(0.0, 1.0)).max(bar_height);
+            canvas.round_rect(Rect::new(bar.x, bar.y, width, bar_height), bar_height / 2.0, ACCENT);
+            y += bar_height;
         }
         let mut button = None;
         if !question.buttons.is_empty() {
