@@ -164,6 +164,27 @@ float3 rotateHue(float3 color, float angle) {
   return max(gray + c * (color - gray) + s * turned, 0);
 }
 
+/* ---- Text contrast ---- */
+
+float3 toLinear(float3 c) {
+  return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+float3 fromLinear(float3 c) {
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055;
+}
+
+// Chrome's correction of letter coverage by the brightness of the text
+float textCoverage(float raw, float3 ink) {
+  float light = fromLinear(dot(toLinear(saturate(ink)), float3(0.2126, 0.7152, 0.0722)).xxx).x;
+  uint level = (uint)round(light * 255) >> 5;
+  float source = ((level << 5) | (level << 2) | (level >> 1)) / 255.0;
+  float target = 1 - source;
+  float2 lights = toLinear(float3(source, target, 0)).xy;
+  float a = raw + (1 - raw) * lights.y * raw;
+  return saturate((fromLinear(lerp(lights.y, lights.x, a).xxx).x - target) / (source - target));
+}
+
 float4 paint(Pixel i) {
   float t = 0;
   uint kind = i.mode.y;
@@ -218,7 +239,7 @@ float4 ps(Pixel i) : SV_Target {
   color = paint(i);
   if (shape == 6) {
     float2 uv = lerp(i.p1.xy, i.p1.zw, (p - i.p0.xy) / (i.p0.zw - i.p0.xy));
-    coverage = glyphs.SampleLevel(smooth, uv, 0).r;
+    coverage = textCoverage(glyphs.SampleLevel(smooth, uv, 0).r, i.mode.y == 0 ? i.color0.rgb : 0.5);
   } else if (shape == 0) {
     coverage = fill(boxDistance(p - i.p0.xy, i.p0.zw, i.p1.x), scale);
   } else if (shape == 1) {

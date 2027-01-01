@@ -156,6 +156,13 @@ struct Drag {
     members: Vec<(Id, Element)>,
 }
 
+/// A value that is being typed. All of its changes are one step of the history.
+#[derive(Debug, Clone, Copy)]
+struct Typing {
+    field: u64,
+    is_recorded: bool,
+}
+
 #[derive(Debug)]
 pub struct Document {
     state: State,
@@ -169,6 +176,7 @@ pub struct Document {
     timing: Timing,
     revision: u64,
     saved: String,
+    typing: Option<Typing>,
     pub tween: Tween,
 }
 
@@ -197,6 +205,7 @@ impl Document {
             drag: None,
             clipboard: None,
             revision: 0,
+            typing: None,
             tween: Tween::default(),
         };
         document.sort();
@@ -459,6 +468,11 @@ impl Document {
 
     fn record(&mut self) {
         self.history.truncate(self.seek + 1);
+        if let Some(typing) = &mut self.typing
+            && std::mem::replace(&mut typing.is_recorded, true)
+        {
+            self.history.pop();
+        }
         self.history.push(Rc::new(self.state.clone()));
         if self.history.len() > HISTORY_LIMIT {
             self.history.remove(0);
@@ -478,6 +492,23 @@ impl Document {
             self.refresh();
         }
         self.clear_selection();
+    }
+
+    /// Tell which field letters go to, in every frame.
+    pub fn set_typing(&mut self, field: Option<u64>) {
+        if self.typing.map(|typing| typing.field) != field {
+            self.typing = field.map(|field| Typing { field, is_recorded: false });
+        }
+    }
+
+    /// Take back what was typed into the field.
+    pub fn cancel_typing(&mut self) {
+        if self.typing.take().is_some_and(|typing| typing.is_recorded) {
+            let (selection, primary) = (self.selection.clone(), self.primary);
+            self.undo();
+            self.history.truncate(self.seek + 1);
+            (self.selection, self.primary) = (selection, primary);
+        }
     }
 
     pub fn undo(&mut self) {
@@ -629,7 +660,7 @@ impl Document {
 
     /// Move the selection so that its first element lands on `beat`.
     pub fn set_timing(&mut self, beat: f64) {
-        let Some(earliest) = self.earliest_selected() else { return };
+        let Some(earliest) = self.earliest_selected().filter(|earliest| *earliest != beat) else { return };
         for (spot, mut element) in self.selected_elements() {
             let at = element.beat_mut();
             *at = to_precision(*at + beat - earliest, 10);

@@ -4,7 +4,7 @@ use super::timeline::trigger_look;
 use super::{BULLET_INK, Editor};
 use crate::app::Game;
 use crate::gfx::{Color, Rect, WHITE};
-use crate::ui::field::{Look, text_box};
+use crate::ui::field::{Look, Stage, Typed, text_box};
 use crate::ui::toast::Kind as ToastKind;
 use crate::ui::{heading, text};
 use std::hash::Hash;
@@ -90,6 +90,8 @@ struct Sheet {
     width: f32,
     y: f32,
     refusal: Option<Refusal>,
+    /// Whether a field was left with Esc
+    is_dropped: bool,
 }
 
 impl Sheet {
@@ -112,19 +114,20 @@ impl Sheet {
         rect
     }
 
-    /// Returns what was typed, once it is complete.
-    fn field(&mut self, game: &mut Game, label: &str, value: Option<String>) -> Option<String> {
+    fn field(&mut self, game: &mut Game, label: &str, value: Option<String>) -> Option<Typed> {
         let rect = self.row(game, label, 0.5, game.u.vh(2.9));
         self.input(game, label, rect, value)
     }
 
-    fn input(&mut self, game: &mut Game, key: &str, rect: Rect, value: Option<String>) -> Option<String> {
+    fn input(&mut self, game: &mut Game, key: &str, rect: Rect, value: Option<String>) -> Option<Typed> {
         let look = Look { weight: 500, size: game.u.vh(1.5), padding: game.u.px(6.0), radius: game.u.px(2.0) };
         let hint = if value.is_none() { "Mixed" } else { "" };
-        text_box(game, ("editor field", key), rect, value.as_deref().unwrap_or(""), hint, look)
+        let typed = text_box(game, ("editor field", key), rect, value.as_deref().unwrap_or(""), hint, look)?;
+        self.is_dropped |= typed.stage == Stage::Dropped;
+        Some(typed)
     }
 
-    /// The same for a value that has to fit. Values that don't are refused.
+    /// The same for a value that has to fit. Values that don't are refused once the field is left.
     fn checked<T>(
         &mut self,
         game: &mut Game,
@@ -132,10 +135,12 @@ impl Sheet {
         value: Option<String>,
         check: impl Fn(&str) -> Result<T, Refusal>,
     ) -> Option<T> {
-        match check(&self.field(game, label, value)?) {
+        let Typed { text, stage } = self.field(game, label, value)?;
+        match check(&text) {
+            _ if stage == Stage::Dropped || stage == Stage::Typing && text.trim().is_empty() => None,
             Ok(value) => Some(value),
             Err(refusal) => {
-                self.refusal = Some(refusal);
+                self.refusal = (stage == Stage::Done).then_some(refusal).or(self.refusal);
                 None
             }
         }
@@ -143,7 +148,7 @@ impl Sheet {
 
     fn shown(&mut self, game: &mut Game, label: &str, value: &str) {
         let rect = self.row(game, label, 0.5, game.u.vh(2.9));
-        let style = text(500, game.u.vh(1.5), Color::rgb(0x999999));
+        let style = heading(500, game.u.vh(1.5), Color::rgb(0x999999));
         game.canvas.round_rect(rect, game.u.px(2.0), Color::rgb(0xF6F6F6));
         game.canvas.border(rect, game.u.px(2.0), game.u.px(1.0).max(1.0), Color::rgb(0xDDDDDD));
         let value = game.fonts.ellipsize(value, &style, rect.w - game.u.px(12.0));
@@ -167,7 +172,7 @@ impl Sheet {
         let paper = if game.ui.is_hot(rect) { Color::rgb(0xF6F6F6) } else { WHITE };
         game.canvas.round_rect(rect, 2.0 * px, paper);
         game.canvas.border(rect, 2.0 * px, px, Color::rgb(0xBBBBBB));
-        let style = text(500, game.u.vh(1.5), INK);
+        let style = heading(500, game.u.vh(1.5), INK);
         game.write(shown, rect.x + game.u.px(6.0), rect.cy(), &style);
         let size = game.u.vh(1.6);
         game.icon("nav-arrow-down", rect.right() - size, rect.cy(), size, SOFT);
@@ -198,13 +203,16 @@ impl Editor {
         game.write(&shown, left, rect.y + head / 2.0, &style);
         game.canvas.rect(Rect::new(x, rect.y + head, width, px), Color::rgb(0xDEDEDE));
 
-        let mut sheet = Sheet { x, width, y: rect.y + head, refusal: None };
+        let mut sheet = Sheet { x, width, y: rect.y + head, refusal: None, is_dropped: false };
         match self.doc.primary() {
             None => self.track_rows(game, &mut sheet),
             Some(_) if self.is_mixed() => self.mixed_rows(game, &mut sheet),
             Some(Spot { kind: Kind::Note, index }) => self.note_rows(game, &mut sheet, index),
             Some(Spot { kind: Kind::Bullet, .. }) => self.bullet_rows(game, &mut sheet),
             Some(Spot { kind: Kind::Trigger, index }) => self.trigger_rows(game, &mut sheet, index),
+        }
+        if sheet.is_dropped || sheet.refusal.is_some() {
+            self.doc.cancel_typing();
         }
         if let Some((message, max)) = sheet.refusal {
             let message = game.lang.get(message).replace("{max}", &max.to_string());
@@ -261,6 +269,7 @@ impl Editor {
 
     fn delete_row(&mut self, game: &mut Game, sheet: &mut Sheet) {
         if sheet.button(game, "DELETE") {
+            self.doc.set_typing(None);
             self.delete(game);
         }
     }
@@ -316,6 +325,7 @@ impl Editor {
         }
         sheet.section(game, "ACTION");
         if sheet.button(game, "CHANGE") {
+            self.doc.set_typing(None);
             self.doc.cycle_note_type();
         }
         self.delete_row(game, sheet);
@@ -407,12 +417,12 @@ impl Editor {
                     self.doc.edit_triggers(|trigger| trigger.align.clone_from(&value));
                 }
                 let value = self.common_trigger(|trigger| trigger.weight.clone());
-                if let Some(value) = sheet.field(game, "WEIGHT", value) {
-                    self.doc.edit_triggers(|trigger| trigger.weight.clone_from(&value));
+                if let Some(typed) = sheet.field(game, "WEIGHT", value) {
+                    self.doc.edit_triggers(|trigger| trigger.weight.clone_from(&typed.text));
                 }
                 let value = self.common_trigger(|trigger| trigger.size.clone());
-                if let Some(value) = sheet.field(game, "SIZE", value) {
-                    self.doc.edit_triggers(|trigger| trigger.size.clone_from(&value));
+                if let Some(typed) = sheet.field(game, "SIZE", value) {
+                    self.doc.edit_triggers(|trigger| trigger.size.clone_from(&typed.text));
                 }
             }
             _ => return,
@@ -431,8 +441,8 @@ impl Editor {
             let indent = game.u.vw(1.5);
             let rect = Rect::new(sheet.x + indent, sheet.y, sheet.width * 0.95 - indent, height);
             sheet.y += height;
-            if let Some(value) = sheet.input(game, "TEXT", rect, value) {
-                self.doc.edit_triggers(|trigger| trigger.text.clone_from(&value));
+            if let Some(typed) = sheet.input(game, "TEXT", rect, value) {
+                self.doc.edit_triggers(|trigger| trigger.text.clone_from(&typed.text));
             }
         }
     }
@@ -443,11 +453,11 @@ impl Editor {
         sheet.shown(game, "TRACK", &information.track);
         sheet.shown(game, "PRODUCER", &information.producer);
         if let Some(author) = sheet.field(game, "AUTHOR", Some(information.author.clone())) {
-            self.doc.set_credits(&author, &information.comment);
+            self.doc.set_credits(&author.text, &information.comment);
         }
         if let Some(comment) = sheet.field(game, "COMMENT", Some(information.comment.clone())) {
             let author = self.doc.pattern().information.author.clone();
-            self.doc.set_credits(&author, &comment);
+            self.doc.set_credits(&author, &comment.text);
         }
         sheet.section(game, "PROPERTY");
         let value = Some(information.bpm.to_string());

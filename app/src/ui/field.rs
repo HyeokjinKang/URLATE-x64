@@ -1,7 +1,7 @@
 //! Text that is being typed into a box.
 
+use super::heading;
 use super::pointer::{Ui, id};
-use super::text;
 use crate::app::Game;
 use crate::gfx::{Color, Rect, Style, WHITE};
 use crate::keys;
@@ -31,6 +31,8 @@ struct Field {
     edits: Vec<Edit>,
     /// The text before it was edited
     before: String,
+    /// The text that was last passed on
+    told: String,
     /// Left edge of the visible part in px
     scroll: f32,
     was_shown: bool,
@@ -42,6 +44,20 @@ enum Outcome {
     Open,
     Done { is_next: bool },
     Dropped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Typing,
+    Done,
+    /// Given up, so the text is the one from before
+    Dropped,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Typed {
+    pub text: String,
+    pub stage: Stage,
 }
 
 /// The one box that takes letters.
@@ -58,7 +74,15 @@ impl Field {
     fn new(key: u64, value: &str) -> Self {
         let letters: Vec<char> = value.chars().collect();
         let caret = letters.len();
-        Self { key, letters, caret, before: value.to_owned(), was_shown: true, ..Self::default() }
+        Self {
+            key,
+            letters,
+            caret,
+            before: value.to_owned(),
+            told: value.to_owned(),
+            was_shown: true,
+            ..Self::default()
+        }
     }
 
     fn selection(&self) -> (usize, usize) {
@@ -153,6 +177,11 @@ impl Fields {
         self.open.is_some()
     }
 
+    /// The box that is open.
+    pub fn key(&self) -> Option<u64> {
+        self.open.as_ref().map(|field| field.key)
+    }
+
     pub fn on_input(&mut self, input: &Input, is_ctrl: bool, is_shift: bool) {
         let Some(field) = &mut self.open else { return };
         match input {
@@ -195,7 +224,7 @@ fn nearest(edges: &[f32], x: f32) -> usize {
     (0..edges.len()).min_by(|a, b| (edges[*a] - x).abs().total_cmp(&(edges[*b] - x).abs())).unwrap_or(0)
 }
 
-/// Box for a line of text. Returns the text once it was changed and left.
+/// Box for a line of text. Returns the text whenever it changes, and once more when the box is left.
 pub fn text_box(
     game: &mut Game,
     key: impl Hash,
@@ -203,10 +232,10 @@ pub fn text_box(
     value: &str,
     placeholder: &str,
     look: Look,
-) -> Option<String> {
+) -> Option<Typed> {
     let key = id(key);
     let px = game.u.px(1.0);
-    let style = text(look.weight, look.size, INK);
+    let style = Style { spacing: 0.0, ..heading(look.weight, look.size, INK) };
     let is_open = |ui: &Ui| ui.fields.open.as_ref().is_some_and(|field| field.key == key);
     let is_over = game.ui.is_over(rect);
     if is_over {
@@ -228,12 +257,22 @@ pub fn text_box(
             game.ui.keys.clear();
         }
         match outcome {
-            Outcome::Open => game.ui.fields.open = Some(field),
+            Outcome::Open => {
+                let text = field.shown().0;
+                if text != field.told {
+                    field.told.clone_from(&text);
+                    changed = Some(Typed { text, stage: Stage::Typing });
+                }
+                game.ui.fields.open = Some(field);
+            }
             Outcome::Done { is_next } => {
                 game.ui.fields.wants_next = is_next;
-                changed = Some(field.shown().0).filter(|text| *text != field.before);
+                let text = field.shown().0;
+                if text != field.before || field.told != field.before {
+                    changed = Some(Typed { text, stage: Stage::Done });
+                }
             }
-            Outcome::Dropped => {}
+            Outcome::Dropped => changed = Some(Typed { text: field.before, stage: Stage::Dropped }),
         }
     }
     let is_pressed = is_over && game.ui.is_pressed();
@@ -246,7 +285,7 @@ pub fn text_box(
     game.canvas.border(rect, look.radius, px, if is_open { FOCUS } else { LINE });
     let area = Rect::new(rect.x + look.padding, rect.y, rect.w - look.padding * 2.0, rect.h);
     let Some(mut field) = game.ui.fields.open.take_if(|_| is_open) else {
-        let value = changed.as_deref().unwrap_or(value);
+        let value = changed.as_ref().map_or(value, |typed| &typed.text);
         let (shown, ink) = if value.is_empty() { (placeholder, FAINT) } else { (value, INK) };
         let shown = game.fonts.ellipsize(shown, &style, area.w);
         game.write(&shown, area.x, rect.cy(), &style.color(ink));

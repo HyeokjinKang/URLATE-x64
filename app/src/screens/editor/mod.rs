@@ -387,12 +387,14 @@ impl Editor {
         if let Some(rect) = layout.panel {
             self.draw_panel(game, rect);
         }
+        self.doc.set_typing(layout.panel.and(game.ui.fields.key()));
         let mut leave = self.run_shortcuts(game, &layout);
         self.turn_wheel(game, &layout);
 
         let skin = self.skin();
         self.touch(game, &layout);
         self.draw_field(game, &layout, &skin);
+        self.draw_bars(game, &layout);
         self.draw_timeline(game, &layout, &skin);
         leave = leave.or(self.draw_chrome(game, &layout, &skin));
 

@@ -431,7 +431,7 @@ impl Editor {
                 let gap = stage.note * 1.2;
                 let style = label(stage).center();
                 outlined(canvas, fonts, &format!("Note_{index}"), 0.0, -gap, &style.baseline(Baseline::Bottom));
-                let position = format!("(X: {:.2}, Y: {:.2})", note.x, note.y);
+                let position = format!("(X: {}, Y: {})", whole(note.x), whole(note.y));
                 outlined(canvas, fonts, &position, 0.0, gap, &style.baseline(Baseline::Top));
             }
             canvas.restore();
@@ -479,8 +479,8 @@ impl Editor {
                 let style = label(stage).align(align);
                 outlined(canvas, fonts, &format!("Bullet_{index}"), x, y - gap, &style.baseline(Baseline::Bottom));
                 let below = style.baseline(Baseline::Top);
-                outlined(canvas, fonts, &format!("(Angle: {})", to_fixed(bullet.angle, 2)), x, y + gap, &below);
-                let location = format!("(Loc: {})", to_fixed(bullet.location, 2));
+                outlined(canvas, fonts, &format!("(Angle: {})", whole(bullet.angle)), x, y + gap, &below);
+                let location = format!("(Loc: {})", whole(bullet.location));
                 outlined(canvas, fonts, &location, x, y + gap + style.size, &below);
             }
         }
@@ -573,17 +573,17 @@ fn draw_ghost(canvas: &mut Canvas, stage: &Stage, note: &Note, ink: Color) {
     }
 }
 
+fn whole(value: f64) -> i64 {
+    value.round() as i64
+}
+
 fn label(stage: &Stage) -> Style {
-    Style::new(Family::Montserrat, 600, stage.height * 0.03, BLACK)
+    Style::new(Family::Montserrat, 600, (stage.height * 0.03).round(), BLACK)
 }
 
 /// Black text with a white outline.
 fn outlined(canvas: &mut Canvas, fonts: &mut Fonts, text: &str, x: f32, y: f32, style: &Style) {
-    let width = style.size / 12.0;
-    for step in 0..8 {
-        let (sin, cos) = (step as f32 * PI / 4.0).sin_cos();
-        fonts.draw(canvas, text, x + cos * width, y + sin * width, &style.color(WHITE));
-    }
+    fonts.draw(canvas, text, x, y, &style.color(WHITE).grow(style.size / 14.0));
     fonts.draw(canvas, text, x, y, style);
 }
 
@@ -611,7 +611,7 @@ fn draw_trigger_overlay(canvas: &mut Canvas, fonts: &mut Fonts, stage: &Stage) {
     let (half, y) = (w / 40.0, h / 2.0 - w / 80.0);
     canvas.rect(Rect::new(w / 2.0 - half, y - 1.0, half * 2.0, 2.0), WHITE);
     canvas.rect(Rect::new(w / 2.0 - 1.0, y - half, 2.0, half * 2.0), WHITE);
-    let style = Style::new(Family::Montserrat, 500, h / 30.0, WHITE).center().baseline(Baseline::Top);
+    let style = Style::new(Family::Montserrat, 600, (h * 0.03).round(), WHITE).center().baseline(Baseline::Top);
     fonts.draw(canvas, "Add trigger", w / 2.0, y + half * 1.4, &style);
 }
 

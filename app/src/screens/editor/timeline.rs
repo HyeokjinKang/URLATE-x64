@@ -366,27 +366,28 @@ impl Editor {
 
         /* ---- Labels ------------------------------------------------------------------ */
 
-        let start = layout.nav.w / 80.0;
+        let x = layout.nav.w / 80.0;
         game.canvas.save();
         game.canvas.clip(Rect::new(0.0, top, left, tall));
         let size = plan.row * 0.64;
-        let style = Style::new(Family::Montserrat, 500, size, Color::rgb(0x111111)).baseline(Baseline::Middle);
+        let style = Style::new(Family::Montserrat, 400, size, Color::rgb(0x111111)).baseline(Baseline::Middle);
         for (kind, name) in KINDS.into_iter().zip(["Note", "Bullet", "Trigger"]) {
-            let count = plan.row_counts[kind as usize];
-            for lane in 0..count {
-                let y = plan.y(kind, lane);
-                let icon = plan.row / 3.0;
-                let x = start * 1.2;
-                match kind {
-                    Kind::Note => game.canvas.circle(x, y, icon / 2.0, skin.notes[0].fill.first()),
-                    Kind::Bullet => diamond(&mut game.canvas, x, y, icon / 2.0 * 1.2, BULLET_INK),
-                    Kind::Trigger => {
-                        game.canvas.round_rect(Rect::centered(x, y, icon, icon), icon * 0.22, TRIGGER_INK);
-                    }
-                }
-                let label = if count > 1 { format!("{name} {}", lane + 1) } else { name.to_owned() };
-                game.fonts.draw(&mut game.canvas, &label, x + plan.row / 6.0 + icon / 2.0, y, &style);
+            if plan.row_counts[kind as usize] == 0 {
+                continue;
             }
+            let (y, icon) = (plan.y(kind, 0), plan.row / 3.0);
+            if plan.first_rows[kind as usize] > 0 {
+                let line = Rect::new(x / 2.0, y - plan.row / 2.0, left - x / 2.0, px);
+                game.canvas.rect(line, Color::rgb(0xD4D4D4));
+            }
+            match kind {
+                Kind::Note => game.canvas.circle(x, y, icon / 2.0, skin.notes[0].fill.first()),
+                Kind::Bullet => diamond(&mut game.canvas, x, y, icon * 0.6, BULLET_INK),
+                Kind::Trigger => {
+                    game.canvas.round_rect(Rect::centered(x, y, icon, icon), icon * 0.22, TRIGGER_INK);
+                }
+            }
+            game.fonts.draw(&mut game.canvas, name, x * 1.2 + plan.row / 6.0, y + plan.row / 18.0, &style);
         }
         game.canvas.restore();
 
@@ -572,16 +573,23 @@ impl Editor {
         let seconds = self.song.at_ms() / 1000.0;
         let text = format!("{}:{:05.2}", (seconds / 60.0).floor(), seconds % 60.0);
         let h = plan.area.h;
-        let style = Style::new(Family::Montserrat, 700, h / 15.0, BLUE).right().baseline(Baseline::Middle).tabular();
-        game.fonts.draw(&mut game.canvas, &text, plan.left - h / 40.0, plan.area.y + h / 6.0 / 1.7, &style);
+        let style = Style::new(Family::Montserrat, 400, h / 14.0, BLUE).baseline(Baseline::Middle);
+        let ratio = layout.timeline.h / layout.nav.w;
+        let size = match ratio {
+            0.17..=0.18 => h / 19.0,
+            0.155..0.17 => h / 16.5,
+            _ => style.size,
+        };
+        let (x, style) = if ratio <= 0.18 { (plan.left, style.right()) } else { (layout.nav.w / 80.0, style) };
+        game.fonts.draw(&mut game.canvas, &text, x, plan.area.y + h / 6.0 / 1.7, &style.size(size));
         if game.ui.is_over(Self::time_text_area(layout)) {
             game.pointer = Pointer::Hand;
         }
     }
 
     fn draw_hints(&self, game: &mut Game, plan: &Plan, layout: &Layout, h: f32) {
-        let y = plan.bottom + h / 200.0 * 3.0;
-        let style = Style::new(Family::Montserrat, 500, h / 15.0, INK).baseline(Baseline::Top);
+        let y = plan.bottom + game.u.px(5.0);
+        let style = Style::new(Family::Montserrat, 400, h / 15.0, INK).baseline(Baseline::Top);
         let is_wide = layout.nav.w / h >= 4.9;
         let is_copied = self.timeline.copied_ms.is_some_and(|at| game.now - at < COPIED_MS);
         let keys = match (game.ui.is_shift_down, game.ui.is_ctrl_down) {
@@ -596,8 +604,7 @@ impl Editor {
             None => (game.lang.get("time_alert"), INK),
         };
         let left = left.to_owned();
-        let x = plan.left + game.u.vh(7.0);
-        game.fonts.draw(&mut game.canvas, &left, x, y, &style.color(ink));
+        game.fonts.draw(&mut game.canvas, &left, plan.left, y, &style.color(ink));
 
         let count = self.doc.selected_count();
         let right = if self.song.is_playing() && is_wide && !self.is_panel_open {
@@ -607,8 +614,7 @@ impl Editor {
         } else {
             return;
         };
-        let x = plan.right - game.u.vh(7.0);
-        game.fonts.draw(&mut game.canvas, &right, x, y, &style.right());
+        game.fonts.draw(&mut game.canvas, &right, plan.right, y, &style.right());
     }
 
     /// Where a click would add an element.

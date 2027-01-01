@@ -258,3 +258,34 @@ fn preview_hits_each_note_once() {
     assert_eq!(releases, [1]);
     assert!(ticks > 0);
 }
+
+#[test]
+fn typing_is_one_step_of_the_history() {
+    let mut document = document();
+    let x = |document: &Document| document.pattern().notes[0].x;
+    document.select(Some(spot(Kind::Note, 0)));
+    let before = x(&document);
+
+    document.set_typing(Some(1));
+    for value in [1.0, 12.0, 125.0] {
+        document.edit_notes(false, |note| note.x = value);
+        document.set_typing(Some(1));
+    }
+    document.set_typing(None);
+    document.edit_notes(false, |note| note.x = 7.0);
+    document.undo();
+    assert_eq!(x(&document), 125.0);
+    document.undo();
+    assert_eq!(x(&document), before);
+    document.redo();
+    assert_eq!(x(&document), 125.0);
+
+    document.select(Some(spot(Kind::Note, 0)));
+    document.set_typing(Some(2));
+    document.edit_notes(false, |note| note.x = 3.0);
+    document.cancel_typing();
+    assert_eq!(x(&document), 125.0);
+    assert_eq!(document.primary(), Some(spot(Kind::Note, 0)));
+    document.undo();
+    assert_eq!(x(&document), before);
+}
