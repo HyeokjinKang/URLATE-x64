@@ -11,9 +11,10 @@ use crate::library::Library;
 use crate::music::Music;
 use crate::net::client::{Client, Task};
 use crate::online::Online;
+use crate::platform::display::{self, Screen as ScreenOption};
 use crate::platform::files::{self, Picking};
 use crate::platform::storage::Storage;
-use crate::platform::window::{Capture, Input, Pointer, Remote, Stamped};
+use crate::platform::window::{Capture, Cover, Input, Pointer, Remote, Stamped};
 use crate::platform::{clipboard, clock};
 use crate::screens::intro::IntroScreen;
 use crate::script::{Command, Script};
@@ -126,12 +127,17 @@ impl Game {
         &self.client.link().storage
     }
 
-    pub fn is_fullscreen(&self) -> bool {
-        self.remote.is_fullscreen()
+    pub fn screen(&self) -> ScreenOption {
+        self.remote.screen()
     }
 
-    pub fn toggle_fullscreen(&mut self) {
-        self.remote.toggle_fullscreen();
+    pub fn use_screen(&mut self, screen: ScreenOption) {
+        self.remote.set_screen(screen);
+        self.save_soon();
+    }
+
+    pub fn cover(&self) -> Cover {
+        self.remote.cover()
     }
 
     /// Bring the window to the front.
@@ -173,7 +179,8 @@ impl Game {
 
     pub fn save(&mut self) {
         self.save_at = None;
-        self.device.is_fullscreen = self.remote.is_fullscreen();
+        let screen = self.remote.screen();
+        (self.device.screen_mode, self.device.screen_size) = (screen.mode, screen.size);
         let storage = self.storage();
         storage.save(SETTINGS_FILE, &self.settings);
         storage.save(DEVICE_FILE, &self.device);
@@ -299,6 +306,8 @@ struct App {
     driver: Driver,
     script: Script,
     size: (u32, u32),
+    /// Where the picture lies in the window
+    area: Rect,
     last_frame_ms: f64,
     frames: u32,
     frames_since: f64,
@@ -401,6 +410,7 @@ impl App {
             driver,
             script: args.script.and_then(|path| Script::read(&path)).unwrap_or_default(),
             size,
+            area: display::fit(size, size),
             last_frame_ms: 0.0,
             frames: 0,
             frames_since: 0.0,
@@ -431,6 +441,7 @@ impl App {
         let wake = self.game.remote.wake_handle();
         if self.has_shown && self.game.remote.is_minimized() {
             wait_for(&[wake], 50);
+            self.game.update_login();
             return false;
         }
         let since = clock::now_ms() - self.last_frame_ms;
@@ -456,8 +467,14 @@ impl App {
 
     fn take_input(&mut self) {
         let inputs: Vec<Stamped> = self.game.remote.inputs().collect();
-        for input in inputs {
-            self.on_input(&input);
+        for mut stamped in inputs {
+            let scale = self.scale();
+            match &mut stamped.input {
+                Input::Pointer { x, y } => (*x, *y) = ((*x - self.area.x) / scale, (*y - self.area.y) / scale),
+                Input::Move { x, y } => (*x, *y) = (*x / f64::from(scale), *y / f64::from(scale)),
+                _ => {}
+            }
+            self.on_input(&stamped);
         }
         while self.shot.is_none()
             && let Some(command) = self.script.next(self.game.now, || self.screen.report())
@@ -485,6 +502,11 @@ impl App {
         }
     }
 
+    /// Px of the window for one of the picture
+    fn scale(&self) -> f32 {
+        self.area.w / self.game.w
+    }
+
     fn on_input(&mut self, stamped: &Stamped) {
         match stamped.input {
             Input::Close => self.game.is_quitting = self.screen.can_close(&mut self.game),
@@ -498,11 +520,14 @@ impl App {
     }
 
     fn frame(&mut self) {
-        let game = &mut self.game;
-        if self.size != self.device.size() && self.device.resize(self.size.0, self.size.1).is_err() {
+        let picture = self.game.remote.picture_size().unwrap_or(self.size);
+        if self.device.resize(self.size, picture).is_err() {
             return self.recreate_device();
         }
-        (game.w, game.h) = (self.size.0 as f32, self.size.1 as f32);
+        self.area = display::fit(picture, self.size);
+        (self.game.w, self.game.h) = (picture.0 as f32, picture.1 as f32);
+        let scale = self.scale();
+        let game = &mut self.game;
         game.u = Units { w: game.w, h: game.h };
         game.now = clock::now_ms();
         self.longest_ms = self.longest_ms.max(game.now - self.last_frame_ms);
@@ -535,7 +560,7 @@ impl App {
         game.remote.set_capture(game.capture);
         game.remote.set_pointer(game.pointer);
         game.ui.end();
-        game.remote.set_caret(game.ui.fields.caret);
+        game.remote.set_caret(game.ui.fields.caret.map(|(x, y)| (self.area.x + x * scale, self.area.y + y * scale)));
         if game.save_at.is_some_and(|at| game.now >= at) {
             game.save();
         }

@@ -3,6 +3,7 @@
 use super::canvas::{Canvas, Instance, RAMP_ROWS, RAMP_WIDTH};
 use super::text::Fonts;
 use super::texture::{Texture, Upload};
+use crate::platform::display;
 use std::mem::size_of;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE, HWND, RECT};
 use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile};
@@ -38,6 +39,13 @@ struct Pipeline {
     ramps_view: ID3D11ShaderResourceView,
 }
 
+/// Picture that is not of the size of the window
+struct Scene {
+    texture: ID3D11Texture2D,
+    view: ID3D11ShaderResourceView,
+    target: ID3D11RenderTargetView,
+}
+
 pub struct Device {
     id: u64,
     device: ID3D11Device,
@@ -47,6 +55,7 @@ pub struct Device {
     has_tearing: bool,
     target: Option<ID3D11RenderTargetView>,
     offscreen: Option<ID3D11Texture2D>,
+    scene: Option<Scene>,
     /// Copy of the frame for shapes that blur what is below them
     behind: Option<(ID3D11Texture2D, ID3D11ShaderResourceView)>,
     pipeline: Pipeline,
@@ -54,6 +63,8 @@ pub struct Device {
     capacity: usize,
     width: u32,
     height: u32,
+    /// Size that is drawn in
+    picture: (u32, u32),
     pub adapter: String,
 }
 
@@ -299,12 +310,14 @@ impl Device {
             has_tearing: false,
             target: None,
             offscreen: None,
+            scene: None,
             behind: None,
             pipeline,
             instances,
             capacity,
             width: width.max(1),
             height: height.max(1),
+            picture: (width.max(1), height.max(1)),
             adapter: adapter_name,
         };
         match window {
@@ -419,18 +432,33 @@ impl Device {
         Ok(())
     }
 
-    pub fn size(&self) -> (u32, u32) {
-        (self.width, self.height)
+    /// Fit the buffers to the window and to the picture that is drawn for it.
+    pub fn resize(&mut self, (width, height): (u32, u32), picture: (u32, u32)) -> Result<()> {
+        if (width, height) != (self.width, self.height) {
+            self.resize_window(width, height)?;
+        }
+        if picture != self.picture || self.scene.is_some() != (picture != (width, height)) {
+            self.behind = None;
+            self.scene = None;
+            self.picture = picture;
+            if picture != (width, height) {
+                self.scene = Some(self.create_scene()?);
+            }
+        }
+        Ok(())
     }
 
-    pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
-        let (width, height) = (width.max(1), height.max(1));
-        if (width, height) == (self.width, self.height) {
-            return Ok(());
-        }
+    fn create_scene(&self) -> Result<Scene> {
+        let (texture, view) = self.picture_texture(false)?;
+        let mut target = None;
+        // SAFETY: the out pointer is valid for the call.
+        unsafe { self.device.CreateRenderTargetView(&texture, None, Some(&mut target))? };
+        Ok(Scene { texture, view, target: created(target)? })
+    }
+
+    fn resize_window(&mut self, width: u32, height: u32) -> Result<()> {
         (self.width, self.height) = (width, height);
         self.target = None;
-        self.behind = None;
         // SAFETY: no reference to the old buffers is left, which ResizeBuffers requires.
         unsafe {
             self.context.ClearState();
@@ -513,17 +541,18 @@ impl Device {
         Ok(())
     }
 
-    fn frame_texture(&self) -> Result<(ID3D11Texture2D, ID3D11ShaderResourceView)> {
+    fn picture_texture(&self, has_mips: bool) -> Result<(ID3D11Texture2D, ID3D11ShaderResourceView)> {
+        let misc = if has_mips { D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32 } else { 0 };
         let desc = D3D11_TEXTURE2D_DESC {
-            Width: self.width,
-            Height: self.height,
-            MipLevels: 0,
+            Width: self.picture.0,
+            Height: self.picture.1,
+            MipLevels: u32::from(!has_mips),
             ArraySize: 1,
             Format: DXGI_FORMAT_R8G8B8A8_UNORM,
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             Usage: D3D11_USAGE_DEFAULT,
             BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
-            MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
+            MiscFlags: misc,
             ..Default::default()
         };
         let mut texture = None;
@@ -543,8 +572,11 @@ impl Device {
             self.capacity = canvas.instances.len().next_power_of_two();
             self.instances = instance_buffer(&self.device, self.capacity)?;
         }
-        let target = self.target.clone().ok_or_else(Error::empty)?;
-        let (width, height) = (self.width as f32, self.height as f32);
+        let (target, source) = match &self.scene {
+            Some(scene) => (scene.target.clone(), scene.texture.clone()),
+            None => (self.target.clone().ok_or_else(Error::empty)?, self.back_buffer()?),
+        };
+        let (width, height) = (self.picture.0 as f32, self.picture.1 as f32);
         let context = &self.context;
         let p = &self.pipeline;
         // SAFETY: every bound object is alive, the mapped buffer holds `capacity` instances and the
@@ -594,11 +626,11 @@ impl Device {
                 context.RSSetScissorRects(Some(&[clip]));
                 if batch.is_frost {
                     if self.behind.is_none() {
-                        self.behind = Some(self.frame_texture()?);
+                        self.behind = Some(self.picture_texture(true)?);
                     }
                     if let Some((texture, view)) = &self.behind {
                         context.PSSetShaderResources(0, Some(&[None]));
-                        context.CopySubresourceRegion(texture, 0, 0, 0, 0, &self.back_buffer()?, 0, None);
+                        context.CopySubresourceRegion(texture, 0, 0, 0, 0, &source, 0, None);
                         context.GenerateMips(view);
                         context.PSSetShaderResources(0, Some(&[Some(view.clone())]));
                     }
@@ -608,6 +640,43 @@ impl Device {
                 }
                 context.DrawInstanced(4, batch.count, 0, batch.start);
             }
+        }
+        self.scene.as_ref().map_or(Ok(()), |scene| self.show_scene(scene))
+    }
+
+    /// Scale the picture to the window. The pipeline is still set up from drawing it.
+    fn show_scene(&self, scene: &Scene) -> Result<()> {
+        let target = self.target.clone().ok_or_else(Error::empty)?;
+        let instance = Instance::image(display::fit(self.picture, (self.width, self.height)));
+        let (width, height) = (self.width as f32, self.height as f32);
+        let context = &self.context;
+        // SAFETY: every bound object is alive, the mapped buffer holds at least one instance and the
+        // pointers passed by reference are valid for their calls.
+        unsafe {
+            let size = [width, height, 0.0, 0.0];
+            context.UpdateSubresource(&self.pipeline.constants, 0, None, size.as_ptr().cast(), 0, 0);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            context.Map(&self.instances, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))?;
+            mapped.pData.cast::<Instance>().write(instance);
+            context.Unmap(&self.instances, 0);
+
+            context.OMSetRenderTargets(Some(&[Some(target.clone())]), None);
+            context.ClearRenderTargetView(&target, &[0.0, 0.0, 0.0, 1.0]);
+            context.RSSetViewports(Some(&[D3D11_VIEWPORT {
+                Width: width,
+                Height: height,
+                MaxDepth: 1.0,
+                ..Default::default()
+            }]));
+            context.RSSetScissorRects(Some(&[RECT {
+                left: 0,
+                top: 0,
+                right: self.width as i32,
+                bottom: self.height as i32,
+            }]));
+            context.PSSetShaderResources(0, Some(&[Some(scene.view.clone())]));
+            context.DrawInstanced(4, 1, 0, 0);
+            context.PSSetShaderResources(0, Some(&[None]));
         }
         Ok(())
     }
