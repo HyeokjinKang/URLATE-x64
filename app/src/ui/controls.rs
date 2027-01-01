@@ -40,8 +40,8 @@ fn box_at(game: &Game, at: At, width: f32) -> Rect {
     Rect::new(at.right - width, at.cy - height / 2.0, width, height)
 }
 
-pub fn select_width(game: &Game) -> f32 {
-    game.u.vw(WIDTH_VW)
+pub fn select_rect(game: &Game, at: At) -> Rect {
+    box_at(game, at, game.u.vw(WIDTH_VW))
 }
 
 pub fn select(game: &mut Game, key: impl Hash + Copy, at: At, options: &[String], selected: usize) -> Option<usize> {
@@ -82,7 +82,7 @@ fn select_box(
     selected: usize,
     is_on: bool,
 ) -> Rect {
-    let rect = box_at(game, at, select_width(game));
+    let rect = select_rect(game, at);
     let is_hot = is_on && game.ui.is_hot(rect);
     let hover = game.ui.fade(("select", super::pointer::id(key)), is_hot, 200.0, EASE);
     let radius = 10.0 * game.u.px(1.0);
