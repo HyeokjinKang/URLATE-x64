@@ -15,7 +15,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 /// Beats a bullet stays alive after it appears.
-const BULLET_LIFE_BEATS: f64 = 32.0;
+pub const BULLET_LIFE_BEATS: f64 = 32.0;
 /// Faster bullets are teleporting, in screen percent per second of song time, and hit nothing on the way.
 const TELEPORT_SPEED: f64 = 1000.0;
 const KEY_LOG_LENGTH: usize = 12;
@@ -262,6 +262,10 @@ impl Play {
             progress.end = 100.0 + (self.frames_from(end, beats) / RELEASE_LATE_FRAMES) * 30.0;
         }
         progress
+    }
+
+    pub fn is_bullet_gone(&self, index: usize) -> bool {
+        self.bullets[index].destroyed
     }
 
     /// Indexes of the bullets in flight.
