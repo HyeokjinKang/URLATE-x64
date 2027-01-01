@@ -74,9 +74,7 @@ impl Menu {
         if game.dialog.take("quit").is_some_and(|answer| answer.button == Some(0)) {
             game.is_quitting = true;
         }
-        let is_time = game.now - self.since > APPEAR_DELAY_MS + SETTLE_MS && !game.ui.is_covered();
-        game.offer_update(is_time);
-        self.ask_tutorial(game, is_time).or(go)
+        self.ask_tutorial(game).or(go)
     }
 
     fn entries(&self, game: &mut Game, shown: f32) -> Option<Go> {
@@ -230,7 +228,7 @@ impl Menu {
     }
 
     /// Offer the tutorial to those who have not played it.
-    fn ask_tutorial(&self, game: &mut Game, is_time: bool) -> Option<Go> {
+    fn ask_tutorial(&self, game: &mut Game) -> Option<Go> {
         if let Some(answer) = game.dialog.take("tutorial") {
             match answer.button {
                 Some(0) => return Some(Go::Play(Box::new(Setup::tutorial()))),
@@ -243,7 +241,8 @@ impl Menu {
                 Some(user) => user.tutorial >= 3.0,
                 None => !game.client.has_session(),
             };
-        if is_new && is_time && !game.dialog.is_open() {
+        let is_asked = game.now - self.since > APPEAR_DELAY_MS + SETTLE_MS && !game.ui.is_covered();
+        if is_new && is_asked && !game.dialog.is_open() {
             let question = Question {
                 title: game.lang.get("welcome_title").to_owned(),
                 message: game.lang.get("tutorial_prompt").to_owned(),

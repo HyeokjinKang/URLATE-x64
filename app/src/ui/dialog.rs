@@ -25,6 +25,8 @@ pub struct Question {
     pub chosen: usize,
     /// Closing does not answer the question
     pub is_waiting: bool,
+    /// Only a button closes it
+    pub is_required: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +52,12 @@ pub struct Dialog {
 impl Dialog {
     pub fn is_open(&self) -> bool {
         self.open.as_ref().is_some_and(|open| open.closed_ms.is_none())
+    }
+
+    /// Whether this question is the open one.
+    pub fn is_asking(&self, key: impl Hash) -> bool {
+        let key = id(key);
+        self.open.as_ref().is_some_and(|open| open.key == key && open.closed_ms.is_none())
     }
 
     pub fn ask(&mut self, now: f64, key: impl Hash, question: Question) {
@@ -186,7 +194,9 @@ impl Dialog {
         if !is_closing && !is_new {
             if ui.is_key(keys::ENTER) && !question.buttons.is_empty() && !question.is_waiting {
                 button = Some(Some(0));
-            } else if ui.is_key(keys::ESCAPE) || (ui.is_clicked_outside(rect) && !question.is_waiting) {
+            } else if !question.is_required
+                && (ui.is_key(keys::ESCAPE) || (ui.is_clicked_outside(rect) && !question.is_waiting))
+            {
                 button = Some(None);
             }
             if let Some(button) = button {

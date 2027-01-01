@@ -26,13 +26,11 @@ struct Update {
 
 pub struct Updates {
     search: Task<Option<Update>>,
-    /// The player has seen the notice since the start of the game
-    is_answered: bool,
 }
 
 impl Updates {
     pub fn search(client: &Client) -> Self {
-        Self { search: client.run(find), is_answered: false }
+        Self { search: client.run(find) }
     }
 }
 
@@ -56,29 +54,29 @@ fn newest(releases: &[u8], current: &Version) -> Option<Update> {
 }
 
 impl Game {
-    /// Tell about a newer version, once after the start.
-    pub fn offer_update(&mut self, is_time: bool) {
-        if self.updates.is_answered {
-            return;
-        }
+    /// Let nobody past the menu with an old version: the player gets the new one or quits.
+    pub fn require_update(&mut self) {
         let Some(Some(update)) = self.updates.search.poll() else { return };
         if let Some(answer) = self.dialog.take(QUESTION) {
-            self.updates.is_answered = true;
             if answer.button == Some(0) {
                 open_in_browser(&update.url);
             }
-        } else if is_time && !self.dialog.is_open() {
+            // A running game would come to the front in place of the new version
+            self.is_quitting = true;
+        } else if !self.dialog.is_asking(QUESTION) {
             let text = |key: &str| self.lang.get(key).to_owned();
             let question = Question {
                 title: text("update_title"),
                 message: text("update_message")
                     .replace("{current}", CURRENT)
                     .replace("{latest}", &update.version.to_string()),
-                buttons: vec![text("update_open"), text("update_later")],
+                buttons: vec![text("update_open"), text("quit")],
                 is_waiting: true,
+                is_required: true,
                 ..Default::default()
             };
             self.dialog.ask(self.now, QUESTION, question);
+            self.ui.is_blocked = true;
         }
     }
 }

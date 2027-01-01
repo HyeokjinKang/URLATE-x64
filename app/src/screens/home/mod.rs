@@ -112,12 +112,15 @@ impl Screen for HomeScreen {
             game.ui.wheel = 0.0;
             game.step_volume(is_up);
         }
+        let is_opening = self.menu.entry() == Entry::Start && now - self.since < APPEAR_DELAY_MS;
+        if !is_opening {
+            game.require_update();
+        }
         self.layers.retain(|layer| !layer.is_gone(now));
         let top = self.layers.iter().rposition(|layer| layer.closed_ms.is_none());
         let bottom = self.layers.iter().rposition(|layer| layer.is_solid(now));
         let mut go = None;
         if bottom.is_none() {
-            let is_opening = self.menu.entry() == Entry::Start && now - self.since < APPEAR_DELAY_MS;
             game.ui.cover(top.is_some() || is_opening);
             go = self.menu.frame(game);
         }
