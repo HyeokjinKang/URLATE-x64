@@ -2,11 +2,17 @@
 
 use super::ease::SWIFT;
 use super::pointer::{Ui, id};
+use super::scroll::{Look, Scroll};
 use super::text;
 use crate::app::Units;
 use crate::gfx::{Canvas, Color, Fonts, Rect, WHITE};
 use crate::keys;
 use std::hash::Hash;
+
+/// Longer lists scroll
+const MAX_ROWS: usize = 8;
+const LOOK: Look =
+    Look { track: Color::rgb(0xEEEEEE), thumb: Color::rgb(0xBBBBBB), thumb_hover: Color::rgb(0x888888), width: 3.0 };
 
 struct List {
     key: u64,
@@ -14,6 +20,9 @@ struct List {
     options: Vec<String>,
     selected: usize,
     opened_ms: f64,
+    scroll: Scroll,
+    /// Row the list was last scrolled to
+    revealed: Option<usize>,
 }
 
 #[derive(Default)]
@@ -28,7 +37,8 @@ impl Popup {
     }
 
     pub fn open(&mut self, now: f64, key: impl Hash, anchor: Rect, options: Vec<String>, selected: usize) {
-        self.list = Some(List { key: id(key), anchor, options, selected, opened_ms: now });
+        let (scroll, revealed) = (Scroll::default(), None);
+        self.list = Some(List { key: id(key), anchor, options, selected, opened_ms: now, scroll, revealed });
     }
 
     /// What was picked for the select box since the last call.
@@ -43,7 +53,9 @@ impl Popup {
         let open = SWIFT.since(ui.now, list.opened_ms, 200.0);
         let row = u.vh(4.6);
         let pad = u.vh(0.6);
-        let height = row * list.options.len() as f32 + pad * 2.0;
+        let is_long = list.options.len() > MAX_ROWS;
+        let content = row * list.options.len() as f32;
+        let height = content.min(row * MAX_ROWS as f32) + pad * 2.0;
         let below = list.anchor.bottom() + u.vh(0.6);
         let y = if below + height > u.h - u.vh(1.0) { list.anchor.y - u.vh(0.6) - height } else { below };
         let rect = Rect::new(list.anchor.x, y.max(u.vh(1.0)), list.anchor.w, height);
@@ -61,8 +73,15 @@ impl Popup {
         canvas.translate(0.0, (open - 1.0) * u.vh(0.8));
         canvas.shadow(rect, 10.0 * u.px(1.0), u.vh(2.0), Color::rgb(0x323232).alpha(0.22));
         canvas.round_rect(rect, 10.0 * u.px(1.0), WHITE);
+        let inner = rect.inset(pad, pad);
+        if list.revealed.replace(list.selected) != Some(list.selected) {
+            let top = row * list.selected as f32;
+            list.scroll.reveal(top, top + row, inner.h);
+        }
+        let top = if is_long { list.scroll.begin(canvas, ui, inner, content) } else { inner.y };
+        let width = if is_long { inner.w - 12.0 * u.px(1.0) } else { inner.w };
         for (i, option) in list.options.iter().enumerate() {
-            let area = Rect::new(rect.x + pad, rect.y + pad + row * i as f32, rect.w - pad * 2.0, row);
+            let area = Rect::new(inner.x, top + row * i as f32, width, row);
             let is_selected = i == list.selected;
             let is_hot = ui.is_hot(area);
             let paper = if is_selected { 0xEBEBEB } else { 0xF4F4F4 };
@@ -76,6 +95,10 @@ impl Popup {
             if ui.is_clicked(area) {
                 picked = Some(i);
             }
+        }
+        if is_long {
+            let look = Look { width: LOOK.width * u.px(1.0).max(1.0), ..LOOK };
+            list.scroll.end(canvas, ui, ("popup", list.key), inner, content, u.px(1.0), look);
         }
         canvas.restore();
 

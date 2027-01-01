@@ -26,11 +26,19 @@ Settings, the login and downloaded songs are kept in `%LOCALAPPDATA%\URLATE`.
 
 ## Keys
 
-| Key                  | Action                             |
-| -------------------- | ---------------------------------- |
-| `F11`, `Alt + Enter` | Full screen                        |
-| `Shift` + wheel      | Volume                             |
-| `Esc`                | Pause, go back, quit from the menu |
+| Key                  | Action                                                      |
+| -------------------- | ----------------------------------------------------------- |
+| `F11`, `Alt + Enter` | Switch between a window and the mode that covers the screen |
+| `Shift` + wheel      | Volume                                                      |
+| `Esc`                | Pause, go back, quit from the menu                          |
+
+## Screen modes
+
+| Mode        | Resolution                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| Full screen | The monitor is switched to it, and back while another program is in front                   |
+| Borderless  | The monitor stays as it is, and the game is drawn in the resolution and scaled to cover it |
+| Window      | That of the window                                                                          |
 
 ## Options
 

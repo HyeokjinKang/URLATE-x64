@@ -51,7 +51,7 @@ impl Game {
         self.dialog.ask(self.now, "login", question);
     }
 
-    fn update_login(&mut self) {
+    pub fn update_login(&mut self) {
         let Some(login) = &self.online.login else { return };
         if let Some(outcome) = login.poll() {
             self.online.login = None;

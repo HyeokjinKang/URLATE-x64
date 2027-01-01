@@ -1,19 +1,17 @@
 //! The game window. It lives on the main thread and passes input on to the game thread.
 
 use super::clock;
+use super::display::{self, MIN_SIZE, Mode, Monitor, Name, Screen, ScreenMode, Size};
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::*};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
-use windows::Win32::Graphics::Gdi::{
-    BLACK_BRUSH, ClientToScreen, GetMonitorInfoW, GetStockObject, HBRUSH, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MonitorFromWindow, ScreenToClient,
-};
+use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, ClientToScreen, GetStockObject, HBRUSH, ScreenToClient};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, SetEvent};
+use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, GetCurrentProcessId, SetEvent};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::Input::Ime::{
@@ -29,14 +27,18 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 const WM_APPLY: u32 = WM_APP + 1;
-const WM_FULLSCREEN: u32 = WM_APP + 2;
+const WM_PLACE: u32 = WM_APP + 2;
 /// Bit of lParam in WM_IME_SETCONTEXT for the composition window of the system
 const SHOW_COMPOSITION_WINDOW: isize = 1 << 31;
 /// No text is being typed.
 const NO_CARET: u64 = u64::MAX;
 const ICON_ID: usize = 1;
-const MIN_WIDTH: i32 = 960;
-const MIN_HEIGHT: i32 = 540;
+const LEAVE_TIMER: usize = 1;
+/// Time for Windows to settle which window is in front
+const LEAVE_DELAY_MS: u32 = 100;
+const SETTLE_TIMER: usize = 2;
+/// Time in which Windows moves the windows on a monitor that changed its resolution
+const SETTLE_DELAY_MS: u32 = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
@@ -114,13 +116,28 @@ pub enum Pointer {
     Hidden,
 }
 
+/// How the game lies on the monitor it covers.
+#[derive(Debug, Clone, Default)]
+pub struct Cover {
+    /// Resolution it is drawn in. None in a window, which is drawn px by px.
+    pub size: Option<Size>,
+    /// Resolutions to choose from
+    pub sizes: Vec<Size>,
+}
+
 #[derive(Debug)]
 struct Wanted {
     capture: AtomicU8,
     pointer: AtomicU8,
     /// Position of the caret in px of the window, x in the low half
     caret: AtomicU64,
-    is_fullscreen: AtomicBool,
+    screen: Mutex<Screen>,
+    /// Set by the window thread
+    cover: Mutex<Cover>,
+}
+
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -190,12 +207,22 @@ impl Remote {
         }
     }
 
-    pub fn is_fullscreen(&self) -> bool {
-        self.wanted.is_fullscreen.load(Acquire)
+    pub fn screen(&self) -> Screen {
+        *lock(&self.wanted.screen)
     }
 
-    pub fn toggle_fullscreen(&self) {
-        self.post(WM_FULLSCREEN);
+    pub fn set_screen(&self, screen: Screen) {
+        *lock(&self.wanted.screen) = screen;
+        self.post(WM_PLACE);
+    }
+
+    pub fn cover(&self) -> Cover {
+        lock(&self.wanted.cover).clone()
+    }
+
+    /// Resolution to draw in, where that is not the size of the window.
+    pub fn picture_size(&self) -> Option<Size> {
+        lock(&self.wanted.cover).size
     }
 
     pub fn client_size(&self) -> (u32, u32) {
@@ -219,8 +246,11 @@ impl Remote {
 
     /// Bring the window to the front, or have its button flash where that is not allowed.
     pub fn raise(&self) {
-        // SAFETY: plain call.
+        // SAFETY: plain calls.
         unsafe {
+            if self.is_minimized() {
+                let _ = ShowWindowAsync(self.hwnd(), SW_RESTORE);
+            }
             let _ = SetForegroundWindow(self.hwnd());
         }
     }
@@ -240,7 +270,13 @@ struct State {
     wake: Handle,
     wanted: Arc<Wanted>,
     capture: u8,
+    /// The window as it was before it covered the monitor
     restore: Option<(WINDOWPLACEMENT, WINDOW_STYLE)>,
+    /// Where the window belongs once the monitor is back in the mode of the desktop
+    home: Option<WINDOWPLACEMENT>,
+    last_cover: ScreenMode,
+    /// The monitor that is not in the mode of the desktop
+    switched: Option<(Name, Mode)>,
     held: Vec<u16>,
     is_tracking: bool,
     is_typing: bool,
@@ -384,43 +420,152 @@ fn on_char(unit: u16) {
     });
 }
 
-fn toggle_fullscreen(window: HWND) {
-    // SAFETY: plain window calls on the thread that owns the window, with valid out pointers.
-    unsafe {
-        let restore = with_state(|state| state.restore.take()).flatten();
-        if let Some((placement, style)) = restore {
-            SetWindowLongPtrW(window, GWL_STYLE, style.0 as isize);
-            let _ = SetWindowPlacement(window, &placement);
-            let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED;
-            let _ = SetWindowPos(window, None, 0, 0, 0, 0, flags);
-            with_state(|state| state.wanted.is_fullscreen.store(false, Release));
-        } else {
-            let style = WINDOW_STYLE(GetWindowLongPtrW(window, GWL_STYLE) as u32);
-            let mut placement = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
-            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            if GetWindowPlacement(window, &mut placement).is_err()
-                || !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mut info).as_bool()
-            {
-                return;
-            }
-            with_state(|state| {
-                state.restore = Some((placement, style));
-                state.wanted.is_fullscreen.store(true, Release);
-            });
-            SetWindowLongPtrW(window, GWL_STYLE, (style.0 & !WS_OVERLAPPEDWINDOW.0) as isize);
-            let area = info.rcMonitor;
-            let _ = SetWindowPos(
-                window,
-                Some(HWND_TOP),
-                area.left,
-                area.top,
-                area.right - area.left,
-                area.bottom - area.top,
-                SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
-            );
+/* ---- Screen ------------------------------------------------------------------------ */
+
+/// Change the mode back and forth between a window and the last one that covered the monitor.
+fn toggle_window(window: HWND) {
+    with_state(|state| {
+        let mut screen = lock(&state.wanted.screen);
+        screen.mode = if screen.mode == ScreenMode::Window { state.last_cover } else { ScreenMode::Window };
+    });
+    place(window);
+}
+
+/// Bring the window and the monitor into the wanted mode. Does nothing when they are.
+fn place(window: HWND) {
+    let Some(screen) = with_state(|state| {
+        let screen = *lock(&state.wanted.screen);
+        if screen.mode != ScreenMode::Window {
+            state.last_cover = screen.mode;
         }
+        screen
+    }) else {
+        return;
+    };
+    if screen.mode == ScreenMode::Window {
+        uncover(window);
+    } else {
+        cover(window, screen);
     }
     apply_capture(window);
+}
+
+fn uncover(window: HWND) {
+    let was_switched = release_monitor();
+    let Some((placement, style)) = with_state(|state| {
+        *lock(&state.wanted.cover) = Cover::default();
+        state.restore.take()
+    })
+    .flatten() else {
+        return;
+    };
+    // SAFETY: plain window calls on the thread that owns the window.
+    unsafe {
+        SetWindowLongPtrW(window, GWL_STYLE, style.0 as isize);
+        let _ = SetWindowPlacement(window, &placement);
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED;
+        let _ = SetWindowPos(window, None, 0, 0, 0, 0, flags);
+        if was_switched {
+            with_state(|state| state.home = Some(placement));
+            SetTimer(Some(window), SETTLE_TIMER, SETTLE_DELAY_MS, None);
+        }
+    }
+}
+
+/// Undo what Windows did to the window because of the resolution.
+fn settle(window: HWND) {
+    let (home, is_covering) = with_state(|state| (state.home.take(), state.restore.is_some())).unwrap_or_default();
+    if let Some(placement) = home.filter(|_| !is_covering) {
+        // SAFETY: plain window call on the thread that owns the window.
+        unsafe {
+            let _ = SetWindowPlacement(window, &placement);
+        }
+    }
+}
+
+fn cover(window: HWND, screen: Screen) {
+    // SAFETY: plain queries.
+    let (is_minimized, is_visible) = unsafe { (IsIconic(window).as_bool(), IsWindowVisible(window).as_bool()) };
+    if is_minimized {
+        release_monitor();
+        return;
+    }
+    let Some(monitor) = Monitor::of(window) else { return };
+    let Some(desktop) = monitor.desktop() else { return };
+    let modes = monitor.modes();
+    let is_switching = screen.mode == ScreenMode::Fullscreen;
+    let sizes = display::sizes(&modes, desktop.size, is_switching);
+    let size = screen.size.filter(|size| sizes.contains(size)).unwrap_or(desktop.size);
+
+    let is_new = with_state(|state| state.restore.is_none()).unwrap_or(false);
+    if is_new {
+        // SAFETY: plain window calls on the thread that owns the window, with valid out pointers.
+        unsafe {
+            let style = WINDOW_STYLE(GetWindowLongPtrW(window, GWL_STYLE) as u32);
+            let mut placement = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            if GetWindowPlacement(window, &mut placement).is_err() {
+                return;
+            }
+            with_state(|state| state.restore = Some((placement, style)));
+            SetWindowLongPtrW(window, GWL_STYLE, (style.0 & !WS_OVERLAPPEDWINDOW.0) as isize);
+        }
+    }
+    with_state(|state| *lock(&state.wanted.cover) = Cover { size: Some(size), sizes });
+
+    if is_switching && is_visible {
+        switch_monitor(&monitor, display::mode_for(&modes, size, desktop).unwrap_or(desktop));
+    } else {
+        release_monitor();
+    }
+    let Some(Monitor { area, .. }) = Monitor::of(window) else { return };
+    // SAFETY: plain window calls on the thread that owns the window, with a valid out pointer.
+    unsafe {
+        let mut current = RECT::default();
+        let _ = GetWindowRect(window, &mut current);
+        if is_new || current != area {
+            let order = if is_new { SWP_FRAMECHANGED } else { SWP_NOZORDER | SWP_NOACTIVATE };
+            let (width, height) = (area.right - area.left, area.bottom - area.top);
+            let flags = SWP_NOOWNERZORDER | order;
+            let _ = SetWindowPos(window, Some(HWND_TOP), area.left, area.top, width, height, flags);
+        }
+    }
+}
+
+fn switch_monitor(monitor: &Monitor, mode: Mode) {
+    let switched = with_state(|state| state.switched).flatten();
+    if switched.is_some_and(|(name, _)| name != monitor.name) {
+        release_monitor();
+    }
+    // Some drivers report another rate than the one they were asked for
+    let is_same = monitor.current().is_some_and(|current| {
+        current.size == mode.size && (current.hz == mode.hz || switched == Some((monitor.name, mode)))
+    });
+    if !is_same && monitor.switch(mode) {
+        with_state(|state| state.switched = Some((monitor.name, mode)));
+    }
+}
+
+/// Returns whether the monitor was switched.
+fn release_monitor() -> bool {
+    let switched = with_state(|state| state.switched.take()).flatten();
+    if let Some((name, _)) = &switched {
+        display::release(name);
+    }
+    switched.is_some()
+}
+
+/// Make room for another program that came to the front of a switched monitor.
+fn leave_fullscreen(window: HWND) {
+    let mode = with_state(|state| lock(&state.wanted.screen).mode);
+    let mut process = 0;
+    // SAFETY: plain calls on the thread that owns the window, with a valid out pointer.
+    unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process));
+        let is_ours = process == GetCurrentProcessId();
+        if mode == Some(ScreenMode::Fullscreen) && !is_ours && IsWindowVisible(window).as_bool() {
+            let _ = ShowWindow(window, SW_MINIMIZE);
+        }
+    }
 }
 
 fn on_raw_input(window: HWND, handle: LPARAM) {
@@ -528,7 +673,7 @@ extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam:
             let is_alt = message == WM_SYSKEYDOWN && lparam.0 & (1 << 29) != 0;
             if is_alt && vk == VK_RETURN || !is_alt && vk == VK_F11 {
                 if lparam.0 & (1 << 30) == 0 {
-                    toggle_fullscreen(window);
+                    toggle_window(window);
                 }
                 return LRESULT(0);
             }
@@ -628,8 +773,25 @@ extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam:
             apply_caret(window);
             return LRESULT(0);
         }
-        WM_FULLSCREEN => {
-            toggle_fullscreen(window);
+        WM_PLACE => {
+            place(window);
+            return LRESULT(0);
+        }
+        WM_DISPLAYCHANGE | WM_SHOWWINDOW => place_later(window),
+        WM_TIMER if wparam.0 == LEAVE_TIMER => {
+            // SAFETY: the timer belongs to this window.
+            unsafe {
+                let _ = KillTimer(Some(window), LEAVE_TIMER);
+            }
+            leave_fullscreen(window);
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == SETTLE_TIMER => {
+            // SAFETY: the timer belongs to this window.
+            unsafe {
+                let _ = KillTimer(Some(window), SETTLE_TIMER);
+            }
+            settle(window);
             return LRESULT(0);
         }
         WM_SIZE => {
@@ -638,6 +800,7 @@ extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam:
                 with_state(|state| state.send(Input::Resize { width: width.max(1), height: height.max(1) }));
             }
             apply_capture(window);
+            place_later(window);
         }
         WM_MOVE => apply_capture(window),
         WM_ACTIVATE => {
@@ -650,18 +813,22 @@ extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam:
                 }
                 state.send(Input::Focus(is_active));
             });
+            if !is_active {
+                // SAFETY: the window belongs to this thread.
+                unsafe { SetTimer(Some(window), LEAVE_TIMER, LEAVE_DELAY_MS, None) };
+            }
             apply_capture(window);
         }
         WM_GETMINMAXINFO => {
             // SAFETY: the system passes a valid MINMAXINFO.
             unsafe {
-                (*(lparam.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: MIN_WIDTH, y: MIN_HEIGHT };
+                (*(lparam.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: MIN_SIZE.0 as i32, y: MIN_SIZE.1 as i32 };
             }
             return LRESULT(0);
         }
         WM_DPICHANGED => {
-            let is_fullscreen = with_state(|state| state.restore.is_some()).unwrap_or(false);
-            if !is_fullscreen {
+            let is_covering = with_state(|state| state.restore.is_some()).unwrap_or(false);
+            if !is_covering {
                 // SAFETY: the system passes the suggested rectangle.
                 unsafe {
                     let area = *(lparam.0 as *const RECT);
@@ -686,6 +853,7 @@ extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam:
             return LRESULT(0);
         }
         WM_DESTROY => {
+            release_monitor();
             // SAFETY: plain call.
             unsafe { PostQuitMessage(0) };
             return LRESULT(0);
@@ -694,6 +862,16 @@ extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam:
     }
     // SAFETY: unhandled messages go to the default procedure unchanged.
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}
+
+/// Look at the monitor again once the message at hand is done, if the window covers it.
+fn place_later(window: HWND) {
+    if with_state(|state| state.restore.is_some()) != Some(false) {
+        // SAFETY: posting to a window of this thread.
+        unsafe {
+            let _ = PostMessageW(Some(window), WM_PLACE, WPARAM(0), LPARAM(0));
+        }
+    }
 }
 
 fn track_leave(window: HWND) {
@@ -732,7 +910,7 @@ pub fn raise_other() -> bool {
 pub fn run(
     title: &str,
     size: Option<(i32, i32)>,
-    is_fullscreen: bool,
+    screen: Screen,
     game: impl FnOnce(Remote) + Send + 'static,
 ) -> Result<()> {
     // SAFETY: window creation on the thread that will pump its messages.
@@ -761,7 +939,8 @@ pub fn run(
             capture: AtomicU8::new(Capture::None as u8),
             pointer: AtomicU8::new(Pointer::Arrow as u8),
             caret: AtomicU64::new(NO_CARET),
-            is_fullscreen: AtomicBool::new(false),
+            screen: Mutex::new(screen),
+            cover: Mutex::default(),
         });
         STATE.set(Some(State {
             sender,
@@ -769,6 +948,9 @@ pub fn run(
             wanted: wanted.clone(),
             capture: Capture::None as u8,
             restore: None,
+            home: None,
+            last_cover: ScreenMode::Borderless,
+            switched: None,
             held: Vec::new(),
             is_tracking: false,
             is_typing: false,
@@ -799,9 +981,7 @@ pub fn run(
             &[RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RAWINPUTDEVICE_FLAGS(0), hwndTarget: window }],
             size_of::<RAWINPUTDEVICE>() as u32,
         )?;
-        if is_fullscreen {
-            toggle_fullscreen(window);
-        }
+        place(window);
 
         let remote = Remote { window: window.0 as isize, wanted, inputs, wake };
         let thread = std::thread::Builder::new()

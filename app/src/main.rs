@@ -24,6 +24,7 @@ mod ui;
 
 use app::Start;
 use args::Args;
+use platform::display::ScreenMode;
 
 fn main() {
     std::panic::set_hook(Box::new(|panic| platform::alert(&format!("URLATE has stopped.\n\n{panic}"))));
@@ -33,8 +34,11 @@ fn main() {
     }
     let start = Start::new(args);
     let window = start.args.window;
-    let is_fullscreen = window.is_none() && start.device.is_fullscreen;
-    if let Err(error) = platform::window::run("URLATE", window, is_fullscreen, move |remote| app::run(remote, start)) {
+    let mut screen = start.device.screen();
+    if window.is_some() {
+        screen.mode = ScreenMode::Window;
+    }
+    if let Err(error) = platform::window::run("URLATE", window, screen, move |remote| app::run(remote, start)) {
         platform::alert(&error.to_string());
     }
 }

@@ -6,9 +6,12 @@ use crate::app::Game;
 use crate::audio::Group;
 use crate::gfx::{Color, Rect, WHITE};
 use crate::lang::Language;
+use crate::platform::display::{Screen, ScreenMode, Size};
 use crate::screens::play::Setup;
 use crate::settings::HIT_SOUNDS;
-use crate::ui::controls::{At, DARK, INK, Kind, Range, button, button_width, chip, icon_button, range, select, toggle};
+use crate::ui::controls::{
+    At, DARK, INK, Kind, Range, button, button_width, chip, icon_button, range, select, still_select, toggle,
+};
 use crate::ui::ease::EASE;
 use crate::ui::scroll::{Look, Scroll};
 use crate::ui::text;
@@ -16,6 +19,8 @@ use crate::ui::text;
 const TABS: [&str; 6] = ["general", "screen", "sound", "input", "ingame", "editor_title"];
 const LANGUAGES: [(&str, Language); 2] = [("한국어", Language::Korean), ("English", Language::English)];
 const DETAIL_LANGUAGES: [&str; 2] = ["original", "english"];
+const SCREEN_MODES: [(&str, ScreenMode); 3] =
+    [("fullscreen", ScreenMode::Fullscreen), ("borderless", ScreenMode::Borderless), ("window", ScreenMode::Window)];
 const ALBUM_SIZES: [u32; 3] = [100, 75, 50];
 const BIT_RATES: [&str; 3] = ["96kbps", "128kbps", "192kbps"];
 const HIT_SOUND_NAMES: [&str; 6] =
@@ -217,11 +222,22 @@ impl Options {
             game.settings.display.album_res = ALBUM_SIZES[i];
         }
 
-        panel.card(game, "details", "", 3.0);
-        let at = panel.row(game, "fullscreen");
-        let is_fullscreen = game.is_fullscreen();
-        if toggle(game, "fullscreen", at, is_fullscreen) {
-            game.toggle_fullscreen();
+        panel.card(game, "details", "", 4.0);
+        let screen = game.screen();
+        let at = panel.row(game, "screen");
+        let names = texts(game, &SCREEN_MODES.map(|(name, _)| name));
+        let current = position(&SCREEN_MODES.map(|(_, mode)| mode), &screen.mode);
+        if let Some(i) = still_select(game, "screen mode", at, &names, current, true) {
+            game.use_screen(Screen { mode: SCREEN_MODES[i].1, ..screen });
+        }
+        let at = panel.row(game, "resolution");
+        let is_window = screen.mode == ScreenMode::Window;
+        let cover = game.cover();
+        let size = cover.size.filter(|_| !is_window).unwrap_or((game.w as u32, game.h as u32));
+        let sizes: Vec<Size> = if is_window { vec![size] } else { cover.sizes };
+        let names: Vec<String> = sizes.iter().map(|(width, height)| format!("{width} × {height}")).collect();
+        if let Some(i) = still_select(game, "screen size", at, &names, position(&sizes, &size), !is_window) {
+            game.use_screen(Screen { size: Some(sizes[i]), ..screen });
         }
         panel.switch(game, "vsync", |game| &mut game.device.vsync);
         let at = panel.row(game, "sync");

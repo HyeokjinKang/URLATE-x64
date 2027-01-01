@@ -18,6 +18,8 @@ const DANGER_HOVER: Color = Color::rgb(0xD65151);
 
 const HEIGHT_VH: f32 = 4.8;
 const WIDTH_VW: f32 = 12.0;
+/// Opacity of a control that is off
+const OFF_ALPHA: f32 = 0.4;
 
 /// Controls are laid out from the right edge of their row.
 #[derive(Debug, Clone, Copy)]
@@ -39,8 +41,45 @@ fn box_at(game: &Game, at: At, width: f32) -> Rect {
 }
 
 pub fn select(game: &mut Game, key: impl Hash + Copy, at: At, options: &[String], selected: usize) -> Option<usize> {
+    let rect = select_box(game, key, at, options, selected, true);
+    let turned = game.take_turn(rect);
+    let picked = if turned == 0.0 {
+        game.popup.take(key)?
+    } else if turned > 0.0 {
+        selected.saturating_sub(1)
+    } else {
+        (selected + 1).min(options.len().saturating_sub(1))
+    };
+    (picked != selected).then_some(picked)
+}
+
+/// Select box that leaves the wheel alone, for what is not to change with every notch. It can be off.
+pub fn still_select(
+    game: &mut Game,
+    key: impl Hash + Copy,
+    at: At,
+    options: &[String],
+    selected: usize,
+    is_on: bool,
+) -> Option<usize> {
+    let on = game.ui.fade(("select on", super::pointer::id(key)), is_on, 200.0, EASE);
+    game.canvas.save();
+    game.canvas.fade(OFF_ALPHA + (1.0 - OFF_ALPHA) * on);
+    select_box(game, key, at, options, selected, is_on);
+    game.canvas.restore();
+    game.popup.take(key).filter(|picked| is_on && *picked != selected)
+}
+
+fn select_box(
+    game: &mut Game,
+    key: impl Hash + Copy,
+    at: At,
+    options: &[String],
+    selected: usize,
+    is_on: bool,
+) -> Rect {
     let rect = box_at(game, at, game.u.vw(WIDTH_VW));
-    let is_hot = game.ui.is_hot(rect);
+    let is_hot = is_on && game.ui.is_hot(rect);
     let hover = game.ui.fade(("select", super::pointer::id(key)), is_hot, 200.0, EASE);
     let radius = 10.0 * game.u.px(1.0);
     game.canvas.round_rect(rect, radius, PAPER.mix(PAPER_HOVER, hover));
@@ -54,18 +93,10 @@ pub fn select(game: &mut Game, key: impl Hash + Copy, at: At, options: &[String]
     let shown = game.fonts.ellipsize(current, &style, rect.w - game.u.vw(4.1));
     game.fonts.draw(&mut game.canvas, &shown, rect.x + game.u.vw(1.1), rect.cy(), &style);
 
-    if game.ui.is_clicked(rect) {
+    if is_on && game.ui.is_clicked(rect) {
         game.popup.open(game.now, key, rect, options.to_vec(), selected);
     }
-    let turned = game.take_turn(rect);
-    let picked = if turned == 0.0 {
-        game.popup.take(key)?
-    } else if turned > 0.0 {
-        selected.saturating_sub(1)
-    } else {
-        (selected + 1).min(options.len().saturating_sub(1))
-    };
-    (picked != selected).then_some(picked)
+    rect
 }
 
 pub fn button_width(game: &mut Game, label: &str, kind: Kind) -> f32 {

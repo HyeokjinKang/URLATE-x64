@@ -1,6 +1,7 @@
 //! Options of the player. `Settings` follow the account, `Local` stay on this computer.
 
-use serde::{Deserialize, Serialize};
+use crate::platform::display::{Screen, ScreenMode, Size};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 pub const HIT_SOUNDS: [&str; 6] = ["default", "tick", "metal", "hihat", "clap", "blip"];
@@ -86,14 +87,29 @@ defaults!(
         sens: f64 = 1.0,
         raw_input: bool = false,
         language: Option<String> = None,
-        is_fullscreen: bool = true,
+        /// Was a switch that only knew two of the modes
+        #[serde(alias = "isFullscreen", deserialize_with = "read_screen_mode")]
+        screen_mode: ScreenMode = ScreenMode::Borderless,
+        /// Resolution outside of a window, that of the desktop when it is missing
+        screen_size: Option<Size> = None,
         has_seen_tutorial: bool = false,
         /// The mouse settings of the account were taken over once
         is_adopted: bool = false,
     }
 );
 
+fn read_screen_mode<'de, D: Deserializer<'de>>(source: D) -> Result<ScreenMode, D::Error> {
+    Ok(match Value::deserialize(source)? {
+        Value::Bool(false) => ScreenMode::Window,
+        value => serde_json::from_value(value).unwrap_or(ScreenMode::Borderless),
+    })
+}
+
 impl Device {
+    pub fn screen(&self) -> Screen {
+        Screen { mode: self.screen_mode, size: self.screen_size }
+    }
+
     /// Where the web pages keep the same options in the settings of the account
     pub const REMOTE_FIELDS: [(&str, &str); 5] =
         [("sound", "offset"), ("display", "offset"), ("display", "vsync"), ("input", "sens"), ("input", "rawInput")];
@@ -121,6 +137,15 @@ mod tests {
         let settings = Settings::parse(server).unwrap();
         let expected: Value = serde_json::from_str(server).unwrap();
         assert_eq!(serde_json::to_value(&settings).unwrap(), expected);
+    }
+
+    #[test]
+    fn takes_over_the_switch_for_full_screen() {
+        let mode = |text| serde_json::from_str::<Device>(text).unwrap().screen_mode;
+        assert_eq!(mode(r#"{"isFullscreen":false}"#), ScreenMode::Window);
+        assert_eq!(mode(r#"{"isFullscreen":true}"#), ScreenMode::Borderless);
+        assert_eq!(mode(r#"{"screenMode":"fullscreen"}"#), ScreenMode::Fullscreen);
+        assert_eq!(mode("{}"), ScreenMode::Borderless);
     }
 
     #[test]

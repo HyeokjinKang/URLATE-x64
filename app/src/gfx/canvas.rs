@@ -41,6 +41,24 @@ pub struct Instance {
     pub mode: [u32; 4],
 }
 
+impl Instance {
+    /// The whole of an image on `rect`.
+    pub fn image(rect: Rect) -> Self {
+        let bounds = [rect.x, rect.y, rect.right(), rect.bottom()];
+        Self {
+            basis: [1.0, 0.0, 0.0, 1.0],
+            origin: [0.0, 0.0, 1.0, 1.0],
+            bounds,
+            p0: bounds,
+            p1: [0.0, 0.0, 1.0, 1.0],
+            axis: [0.0; 4],
+            color0: [1.0; 4],
+            color1: [1.0; 4],
+            mode: [IMAGE, 0, 0, 0],
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Rect {
     pub x: f32,

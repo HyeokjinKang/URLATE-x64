@@ -2,6 +2,7 @@
 
 pub mod clipboard;
 pub mod clock;
+pub mod display;
 pub mod files;
 pub mod storage;
 pub mod window;
