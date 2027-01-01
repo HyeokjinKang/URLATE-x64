@@ -84,7 +84,7 @@ Chosen in the settings under `Sound`, next to the delay that is measured for it.
 ```powershell
 cargo test --workspace --target x86_64-pc-windows-msvc
 ./tests/smoke.ps1 -Exe target/x86_64-pc-windows-msvc/release/urlate.exe
-./tests/install.ps1 -Setup target/installer/URLATE-v0.2.0-windows-x64-setup.exe
+./tests/install.ps1 -Setup target/installer/URLATE-v0.2.1-windows-x64-setup.exe
 ```
 
 `smoke.ps1` plays one song by script and starts another with the real mouse and keyboard, and leaves screenshots in `smoke`. `-SkipSong` leaves out the first, which takes two minutes.
