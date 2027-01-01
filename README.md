@@ -41,7 +41,7 @@ Settings, the login and downloaded songs are kept in `%LOCALAPPDATA%\URLATE`.
 | `--data <folder>`                                                 | Folder for settings and downloads         |
 | `--warp`                                                          | Draw on the processor                     |
 | `--script <file>`                                                 | Play by a script, see `app/src/script.rs` |
-| `--site`, `--api`, `--cdn`, `--game`, `--mirai`, `--origin <url>` | Other servers, such as local ones         |
+| `--site`, `--api`, `--cdn`, `--game`, `--mirai`, `--releases`, `--origin <url>` | Other servers, such as local ones         |
 
 ## Test
 

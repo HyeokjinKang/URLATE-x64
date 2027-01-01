@@ -19,6 +19,8 @@ pub struct Addresses {
     pub cdn: String,
     pub game: String,
     pub mirai: String,
+    /// List of the versions of this game
+    pub releases: String,
     /// Origin the services expect, also when they are reached through a proxy
     pub origin: String,
 }
@@ -31,6 +33,7 @@ impl Default for Addresses {
             cdn: "https://cdn.urlate.coupy.dev".into(),
             game: "https://game.urlate.coupy.dev".into(),
             mirai: "https://mirai.urlate.coupy.dev".into(),
+            releases: "https://api.github.com/repos/HyeokjinKang/URLATE-x64/releases".into(),
             origin: "https://urlate.coupy.dev".into(),
         }
     }

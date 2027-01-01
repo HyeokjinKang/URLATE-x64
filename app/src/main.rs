@@ -21,6 +21,7 @@ mod script;
 mod settings;
 mod sounds;
 mod ui;
+mod updates;
 
 use app::Start;
 use args::Args;
