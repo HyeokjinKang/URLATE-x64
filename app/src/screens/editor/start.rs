@@ -2,14 +2,14 @@
 
 use super::{DRAFT_FILE, Draft, Editor, TOAST_MS};
 use crate::app::Game;
-use crate::gfx::{Color, Rect, WHITE};
+use crate::gfx::{BLACK, Color, Rect, WHITE};
 use crate::keys;
 use crate::net::api::Track;
 use crate::platform::files::{Picked, Picking};
 use crate::ui::dialog::Question;
+use crate::ui::heading;
 use crate::ui::scroll::{Look, Scroll};
 use crate::ui::toast::Kind as ToastKind;
-use crate::ui::{heading, text};
 use std::fs;
 use std::path::PathBuf;
 use urlate_core::editor::{Document, PATTERN_VERSION};
@@ -34,7 +34,9 @@ struct Opening {
 
 pub struct Start {
     is_choosing: bool,
-    chosen: usize,
+    /// Song marked with the arrow keys
+    cursor: Option<usize>,
+    pointer: Option<(f32, f32)>,
     scroll: Scroll,
     picking: Option<Picking>,
     draft: Option<Draft>,
@@ -55,7 +57,15 @@ impl Start {
             };
             game.dialog.ask(game.now, QUESTION, question);
         }
-        Self { is_choosing: false, chosen: 0, scroll: Scroll::default(), picking: None, draft, opening: None }
+        Self {
+            is_choosing: false,
+            cursor: None,
+            pointer: None,
+            scroll: Scroll::default(),
+            picking: None,
+            draft,
+            opening: None,
+        }
     }
 
     pub fn frame(&mut self, game: &mut Game) -> Option<Go> {
@@ -68,6 +78,8 @@ impl Start {
         if let Some(editor) = self.open(game) {
             return Some(Go::Edit(editor));
         }
+        let px = game.u.px(1.0).max(1.0);
+        game.write("Editor", game.w / 2.0, px * 72.7, &heading(700, px * 24.0, BLACK).center());
         if self.is_choosing { self.draw_songs(game) } else { self.draw_choice(game) }
     }
 
@@ -121,16 +133,15 @@ impl Start {
 
     fn draw_back(game: &mut Game, label: &str, x: f32, y: f32) -> bool {
         let vh = game.u.vh(1.0);
-        game.icon("nav-arrow-left", x + vh, y, vh * 2.0, INK);
-        let width = game.say(label, x + vh * 2.0, y, &heading(500, vh * 1.8, INK));
+        game.icon("nav-arrow-left", x + vh, y, vh * 2.0, BLACK);
+        let width = game.say(label, x + vh * 2.0, y, &heading(400, vh * 1.8, BLACK));
         game.ui.is_clicked(Rect::new(x - vh, y - vh * 2.0, width + vh * 4.0, vh * 4.0))
     }
 
     fn draw_choice(&mut self, game: &mut Game) -> Option<Go> {
         let (vw, vh, px) = (game.u.vw(1.0), game.u.vh(1.0), game.u.px(1.0).max(1.0));
         let (cx, cy) = (game.w / 2.0, game.h / 2.0);
-        game.write("Editor", cx, vh * 8.0, &heading(700, vh * 3.4, INK).center());
-        let is_left = Self::draw_back(game, "goto_game", vw * 3.0, vh * 4.5);
+        let is_left = Self::draw_back(game, "goto_game", vw * 3.0, vh * 5.6);
         let mut clicked = None;
         for (i, (icon, name)) in [("design-pencil", "New"), ("arrow-down-right-circle", "Load")].into_iter().enumerate()
         {
@@ -138,14 +149,18 @@ impl Start {
             let is_hot = game.ui.is_hot(rect);
             game.canvas.rect(rect, if is_hot { Color::rgb(0xF6F6F6) } else { WHITE });
             game.canvas.border(rect, 0.0, px, LINE);
-            game.icon(icon, rect.cx(), rect.cy() - vh * 2.5, vw * 4.0, Color::rgb(0));
-            game.write(name, rect.cx(), rect.cy() + vw * 2.0 + vh * 1.5, &heading(500, vh * 3.0, INK).center());
+            game.icon(icon, rect.cx(), rect.cy() - vh * 2.9, vw * 4.0, BLACK);
+            game.write(name, rect.cx(), rect.cy() + vw * 2.0 + vh, &heading(500, vh * 3.0, BLACK).center());
             if game.ui.is_clicked(rect) {
                 clicked = Some(i);
             }
         }
         match clicked {
-            Some(0) => self.is_choosing = true,
+            Some(0) => {
+                self.is_choosing = true;
+                self.cursor = None;
+                self.scroll = Scroll::default();
+            }
             Some(_) if self.picking.is_none() => self.picking = Some(game.pick_file(None)),
             _ => {}
         }
@@ -157,66 +172,93 @@ impl Start {
         let rect = Rect::centered(game.w / 2.0, game.h / 2.0, vw * 30.0, vh * 60.0);
         game.canvas.rect(rect, WHITE);
         game.canvas.border(rect, 0.0, px, LINE);
-        game.write("Select Song", rect.cx(), rect.y + vh * 6.0, &heading(700, vh * 2.8, INK).center());
+        let title = rect.y + vh * 4.3 + px * 14.4;
+        game.write("Select Song", rect.cx(), title, &heading(700, px * 24.0, BLACK).center());
 
         let tracks = std::mem::take(&mut game.library.tracks);
-        let count = tracks.len();
         let row = vh * 4.6;
-        let area = Rect::new(rect.x + vw * 2.0, rect.y + vh * 10.0, rect.w - vw * 4.0, vh * 40.0);
-        let content = row * count as f32;
-        for (vk, is_down) in [(keys::UP, false), (keys::DOWN, true)] {
-            if game.ui.is_key_or_repeat(vk) && count > 0 {
-                self.chosen = if is_down { (self.chosen + 1).min(count - 1) } else { self.chosen.saturating_sub(1) };
-                self.scroll.reveal(self.chosen as f32 * row, (self.chosen + 1) as f32 * row, area.h);
-            }
+        let area = Rect::new(rect.x + vw * 2.0, title + px * 14.4 + vh * 2.3, rect.w - vw * 4.0, row * 10.0);
+        let content = row * tracks.len() as f32;
+        let has_moved = std::mem::replace(&mut self.pointer, game.ui.pointer) != game.ui.pointer;
+        if has_moved && game.ui.is_over(area) {
+            self.cursor = None;
         }
+        let (mut hovered, mut opened) = (None, None);
         let top = self.scroll.begin(&mut game.canvas, &mut game.ui, area, content);
         for (i, track) in tracks.iter().enumerate() {
             let line = Rect::new(area.x, top + row * i as f32, area.w - vw, row);
             if line.bottom() < area.y || line.y > area.bottom() {
                 continue;
             }
-            let is_chosen = i == self.chosen;
-            if is_chosen || game.ui.is_hot(line) {
-                game.canvas.round_rect(line, 5.0 * px, Color::rgb(if is_chosen { 0xE8E8E8 } else { 0xF6F6F6 }));
+            if game.ui.is_hot(line) {
+                hovered = Some(i);
             }
             if game.ui.is_clicked(line) {
-                self.chosen = i;
+                opened = Some(i);
             }
-            draw_track(game, track, line);
+            let is_marked = self.cursor == Some(i);
+            if is_marked || self.cursor.is_none() && hovered == Some(i) {
+                game.canvas.round_rect(line, vh * 0.4, Color::rgb(if is_marked { 0xE4E4E4 } else { 0xF0F0F0 }));
+            }
+            draw_track(game, track, line, if is_marked { Color::rgb(0x333333) } else { INK });
         }
         let look = Look {
-            track: Color::rgb(0xF0F0F0),
-            thumb: Color::rgb(0xCCCCCC),
-            thumb_hover: Color::rgb(0x999999),
-            width: 4.0 * px,
+            track: Color::rgb(0xEEEEEE),
+            thumb: Color::rgb(0x999999),
+            thumb_hover: Color::rgb(0x777777),
+            width: vh * 0.5,
         };
         self.scroll.end(&mut game.canvas, &mut game.ui, "editor songs", area, content, px, look);
-        game.library.tracks = tracks;
 
-        let button = Rect::centered(rect.cx(), rect.bottom() - vh * 5.0, vw * 8.0, vh * 4.0);
-        game.canvas.rect(button, if game.ui.is_hot(button) { Color::rgb(0xF0F0F0) } else { WHITE });
-        game.canvas.border(button, 0.0, px, LINE);
-        game.write("Select", button.cx(), button.cy(), &text(500, vh * 1.7, INK).center());
-        let is_back = Self::draw_back(game, "cancel", vw * 3.0, vh * 4.5) || game.ui.is_key(keys::ESCAPE);
-        if is_back {
-            self.is_choosing = false;
-        } else if (game.ui.is_clicked(button) || game.ui.is_key(keys::ENTER))
-            && let Some(track) = game.library.tracks.get(self.chosen)
-        {
+        for (vk, step) in [(keys::UP, -1), (keys::DOWN, 1)] {
+            if game.ui.is_key_or_repeat(vk)
+                && let Some(next) = next_song(self.cursor.or(hovered), step, tracks.len())
+            {
+                self.cursor = Some(next);
+                self.scroll.reveal(next as f32 * row, (next + 1) as f32 * row, area.h);
+            }
+        }
+        if game.ui.is_key(keys::ENTER) {
+            opened = opened.or(self.cursor);
+        }
+        if let Some(track) = opened.and_then(|i| tracks.get(i)) {
             let author = game.account.nickname().unwrap_or("Guest");
             let pattern = Document::blank(&track.name, &track.producer, author, track.bpm);
             self.opening = Some(Opening { pattern, path: None, is_draft: false });
+        }
+        game.library.tracks = tracks;
+
+        if Self::draw_back(game, "cancel", vw * 3.0, vh * 5.6) || game.ui.is_key(keys::ESCAPE) {
+            self.is_choosing = false;
         }
         None
     }
 }
 
-fn draw_track(game: &mut Game, track: &Track, line: Rect) {
+/// The song that an arrow key goes to, the first one when none is marked.
+fn next_song(from: Option<usize>, step: isize, count: usize) -> Option<usize> {
+    from.map_or(Some(0), |from| from.checked_add_signed(step)).filter(|next| *next < count)
+}
+
+fn draw_track(game: &mut Game, track: &Track, line: Rect, ink: Color) {
     let (vw, vh) = (game.u.vw(1.0), game.u.vh(1.0));
-    let (name, producer) = (heading(600, vh * 1.7, INK), heading(400, vh * 1.5, Color::rgb(0x999999)).right());
+    let (name, producer) = (heading(600, vh * 1.7, ink), heading(400, vh * 1.5, Color::rgb(0x999999)).right());
     let title = game.fonts.ellipsize(&track.name, &name, line.w * 0.55);
     game.write(&title, line.x + vw * 0.8, line.cy(), &name);
     let maker = game.fonts.ellipsize(&track.producer, &producer, line.w * 0.35);
     game.write(&maker, line.right() - vw * 0.8, line.cy(), &producer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrow_keys_stay_in_the_list() {
+        assert_eq!(next_song(None, -1, 3), Some(0));
+        assert_eq!(next_song(Some(1), 1, 3), Some(2));
+        assert_eq!(next_song(Some(2), 1, 3), None);
+        assert_eq!(next_song(Some(0), -1, 3), None);
+        assert_eq!(next_song(None, 1, 0), None);
+    }
 }
