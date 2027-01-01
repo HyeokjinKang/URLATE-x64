@@ -10,7 +10,8 @@ use crate::platform::display::{Screen, ScreenMode, Size};
 use crate::screens::play::Setup;
 use crate::settings::HIT_SOUNDS;
 use crate::ui::controls::{
-    At, DARK, INK, Kind, Range, button, button_width, chip, icon_button, range, select, still_select, toggle,
+    At, DARK, INK, Kind, Range, button, button_width, chip, icon_button, range, select, select_width, still_select,
+    toggle,
 };
 use crate::ui::ease::EASE;
 use crate::ui::scroll::{Look, Scroll};
@@ -318,6 +319,12 @@ impl Options {
             game.use_output(Output { mode: modes[i].2, ..output.clone() });
         }
         if is_asio {
+            // Steinberg asks for its logo wherever ASIO is turned on
+            let logo = game.art.image("brand/asio-compatible");
+            let height = game.u.vh(6.0);
+            let width = height * logo.ratio();
+            let right = at.right - select_width(game) - u_gap(game);
+            game.canvas.image(&logo, Rect::new(right - width, at.cy - height / 2.0, width, height));
             let at = panel.row_with_hint(game, "sound_driver", "asio_trademark");
             let current = self.drivers.iter().position(|name| Some(name) == output.driver.as_ref()).unwrap_or(0);
             if let Some(i) = still_select(game, "sound driver", at, &self.drivers, current, true) {

@@ -112,4 +112,5 @@ ffmpeg -i croissant.mp4 -vn -c:a libvorbis -q:a 6 croissant.ogg
 The source code is licensed under the [AGPLv3](LICENSE). The license does not apply to the assets used in the game, and the fonts have [their own](app/assets/fonts/README.md).
 `app/src/audio/output/asio.rs` follows the interface of the ASIO SDK 2.3.4 by Steinberg, used under the GPLv3, which allows to combine it with the AGPLv3.
 ASIO is a registered trademark of Steinberg Media Technologies GmbH.
+The ASIO Compatible logo in `app/assets/images/brand` is the one that comes with the SDK, unchanged.
 Brand "URLATE" and its logo are credited to Coupyworks.

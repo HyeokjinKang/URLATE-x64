@@ -28,6 +28,7 @@ images![
     "backgrounds/decorations-advanced",
     "backgrounds/loading",
     "backgrounds/editor",
+    "brand/asio-compatible",
     "brand/logo-lite-mark",
     "brand/logo-transparent",
     "ui/tracks",
