@@ -11,9 +11,10 @@ use crate::library::Library;
 use crate::music::Music;
 use crate::net::client::{Client, Task};
 use crate::online::Online;
-use crate::platform::clock;
+use crate::platform::files::{self, Picking};
 use crate::platform::storage::Storage;
 use crate::platform::window::{Capture, Input, Pointer, Remote, Stamped};
+use crate::platform::{clipboard, clock};
 use crate::screens::intro::IntroScreen;
 use crate::script::{Command, Script};
 use crate::settings::{self, Settings};
@@ -52,6 +53,11 @@ pub trait Screen {
 
     /// Draw a frame, and return the screen that follows when this one is over.
     fn frame(&mut self, game: &mut Game) -> Option<Box<dyn Screen>>;
+
+    /// Whether the window may close now.
+    fn can_close(&mut self, _game: &mut Game) -> bool {
+        true
+    }
 
     /// What a script prints about the screen.
     fn report(&self) -> String {
@@ -131,6 +137,19 @@ impl Game {
     /// Bring the window to the front.
     pub fn raise(&self) {
         self.remote.raise();
+    }
+
+    pub fn write_clipboard(&self, text: &str) -> bool {
+        clipboard::write(self.remote.hwnd(), text)
+    }
+
+    pub fn read_clipboard(&self) -> Option<String> {
+        clipboard::read(self.remote.hwnd())
+    }
+
+    /// Ask for a file to open, or for the place of a new one when a name is given.
+    pub fn pick_file(&self, name: Option<String>) -> Picking {
+        files::pick(self.remote.hwnd(), name)
     }
 
     pub fn use_language(&mut self, language: Language) {
@@ -468,7 +487,7 @@ impl App {
 
     fn on_input(&mut self, stamped: &Stamped) {
         match stamped.input {
-            Input::Close => self.game.is_quitting = true,
+            Input::Close => self.game.is_quitting = self.screen.can_close(&mut self.game),
             Input::Resize { width, height } => self.size = (width, height),
             Input::Key { vk: keys::SHIFT, is_down, .. } => self.game.ui.is_shift_down = is_down,
             Input::Focus(false) => self.game.ui.is_shift_down = false,
@@ -516,6 +535,7 @@ impl App {
         game.remote.set_capture(game.capture);
         game.remote.set_pointer(game.pointer);
         game.ui.end();
+        game.remote.set_caret(game.ui.fields.caret);
         if game.save_at.is_some_and(|at| game.now >= at) {
             game.save();
         }

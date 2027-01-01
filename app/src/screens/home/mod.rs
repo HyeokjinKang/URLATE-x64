@@ -10,6 +10,7 @@ mod ranking;
 mod select;
 mod sync;
 
+use super::editor::EditorScreen;
 use super::intro::draw_logo;
 use super::play::{PlayScreen, Setup};
 use crate::app::{Game, Screen};
@@ -19,11 +20,13 @@ use crate::ui::ease::EASE_IN_OUT;
 use menu::{APPEAR_DELAY_MS, Menu};
 
 const FADE_MS: f64 = 300.0;
+const EDITOR_FADE_MS: f32 = 300.0;
 
 pub enum Go {
     Back,
     Open(Box<dyn View>),
     Play(Box<Setup>),
+    Edit,
 }
 
 pub trait View {
@@ -155,6 +158,10 @@ impl Screen for HomeScreen {
             Go::Play(setup) => {
                 game.music.stop(&game.audio, 0.0);
                 Some(Box::new(PlayScreen::new(game, *setup)))
+            }
+            Go::Edit => {
+                game.music.stop(&game.audio, EDITOR_FADE_MS);
+                Some(Box::new(EditorScreen::new(game)))
             }
         }
     }

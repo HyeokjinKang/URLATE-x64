@@ -16,5 +16,9 @@
   "login_message": "열린 브라우저에서 로그인을 마치면 게임으로 돌아옵니다.",
   "login_open_again": "브라우저 다시 열기",
   "login_failed_title": "로그인하지 못했습니다",
-  "login_failed": "서버에서 응답을 받지 못했습니다. 잠시 후 다시 시도하세요."
+  "login_failed": "서버에서 응답을 받지 못했습니다. 잠시 후 다시 시도하세요.",
+  "editor_restore_title": "저장하지 않은 패턴이 있습니다",
+  "editor_restore": "{name} 패턴을 이어서 편집할까요?",
+  "editor_restore_yes": "이어서 편집",
+  "editor_restore_no": "버리기"
 }

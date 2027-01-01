@@ -132,6 +132,7 @@ impl Select {
             is_auto: game.select.auto_play,
             hides_text: game.select.disable_text,
             best_score: best,
+            test: None,
         };
         game.music.stop(&game.audio, LEAVE_MS as f32);
         game.save_select();

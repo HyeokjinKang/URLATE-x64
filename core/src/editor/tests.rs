@@ -249,7 +249,7 @@ fn preview_hits_each_note_once() {
         hits.extend(step.hits);
         ticks += step.ticks.len();
         releases.extend(step.releases);
-        if hits == [0] && releases.is_empty() && beats >= 2.0 && beats < 2.01 {
+        if hits == [0] && releases.is_empty() && (2.0..2.01).contains(&beats) {
             let cursor = preview.cursor().unwrap();
             assert!((cursor.x - 10.0).abs() < 5.0);
         }

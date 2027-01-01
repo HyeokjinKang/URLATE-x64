@@ -15,8 +15,8 @@ use urlate_core::pattern::{TRIGGER_TEXT, Trigger, lower_bound, upper_bound};
 use urlate_core::play::{FinalEffect, KeyResult, Play};
 use urlate_core::rules::{Judge, NOTE_RADIUS_RATIO, ease_out_quad, ease_out_quart, ease_out_sine, to_fixed};
 
-const UP: Color = Color::rgb(0xFF8A5C);
-const DOWN: Color = Color::rgb(0x5CC8FF);
+pub const UP: Color = Color::rgb(0xFF8A5C);
+pub const DOWN: Color = Color::rgb(0x5CC8FF);
 const NEW_RECORD: Color = Color::rgb(0x35C692);
 const FLASH: Color = Color::rgb(0xFF6464);
 const RELEASE_MS: f64 = 100.0;
@@ -61,20 +61,20 @@ pub struct View<'a> {
 
 /// A value that jumps when it changes.
 #[derive(Default)]
-struct Watched {
+pub struct Watched {
     value: Option<f64>,
     direction: f64,
     changed_ms: f64,
 }
 
 #[derive(Clone, Copy, Default)]
-struct Change {
-    highlight: f32,
-    is_up: bool,
+pub struct Change {
+    pub highlight: f32,
+    pub is_up: bool,
 }
 
 impl Watched {
-    fn update(&mut self, value: f64, now: f64) -> Change {
+    pub fn update(&mut self, value: f64, now: f64) -> Change {
         if let Some(before) = self.value
             && before != value
         {
@@ -373,7 +373,7 @@ fn notes(canvas: &mut Canvas, stage: &Stage, play: &Play, beats: f64) {
     }
 }
 
-fn tap_note(canvas: &mut Canvas, stage: &Stage, grown: f32, ghost: f32) {
+pub fn tap_note(canvas: &mut Canvas, stage: &Stage, grown: f32, ghost: f32) {
     let w = stage.note;
     let skin = &stage.skin.notes[0];
     let indicator = skin.indicator.fill.paint(w);
@@ -387,7 +387,7 @@ fn tap_note(canvas: &mut Canvas, stage: &Stage, grown: f32, ghost: f32) {
     });
 }
 
-fn flick_note(canvas: &mut Canvas, stage: &Stage, grown: f32, ghost: f32) {
+pub fn flick_note(canvas: &mut Canvas, stage: &Stage, grown: f32, ghost: f32) {
     let w = stage.note * 0.9;
     let skin = &stage.skin.notes[1];
     let stages =
@@ -402,7 +402,7 @@ fn flick_note(canvas: &mut Canvas, stage: &Stage, grown: f32, ghost: f32) {
     });
 }
 
-fn hold_note(canvas: &mut Canvas, stage: &Stage, grown: f32, tail: f32, is_held: bool, ghost: f32) {
+pub fn hold_note(canvas: &mut Canvas, stage: &Stage, grown: f32, tail: f32, is_held: bool, ghost: f32) {
     let w = stage.note;
     let skin = &stage.skin.notes[2];
     let width = skin.indicator.width * stage.unit;
@@ -433,70 +433,86 @@ fn ghosted(canvas: &mut Canvas, alpha: f32, draw: impl FnOnce(&mut Canvas)) {
 /* ---- Bullets and texts --------------------------------------------------------------- */
 
 fn bullets(canvas: &mut Canvas, stage: &Stage, play: &Play, beats: f64) {
-    let w = stage.width / 80.0;
-    let skin = &stage.skin.bullet;
-    let fill = skin.fill.paint(w);
     for i in play.live_bullets(beats) {
         let bullet = &play.pattern().bullets[i];
         let at = bullet_pos(bullet, beats, play.timing());
         if at.is_offscreen() {
             continue;
         }
-        let (sin, cos) = bullet_angle(bullet).to_radians().sin_cos();
-        let (x, y) = stage.at(at);
-        canvas.save();
-        canvas.translate(x, y);
-        canvas.rotate((sin as f32 * stage.height).atan2(cos as f32 * stage.width));
-        canvas.bullet(w, 0.0, fill.clone());
-        if let Some(outline) = &skin.outline {
-            canvas.bullet(w, outline.width * stage.unit, outline.fill.paint(w));
-        }
-        canvas.restore();
+        bullet_shape(canvas, stage, at, bullet_angle(bullet), None);
     }
+}
+
+/// A bullet at its place, flying at an angle in degrees.
+pub fn bullet_shape(canvas: &mut Canvas, stage: &Stage, at: Point, angle: f64, ink: Option<Color>) {
+    let w = stage.width / 80.0;
+    let skin = &stage.skin.bullet;
+    let fill = ink.map_or_else(|| skin.fill.paint(w), Paint::from);
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let (x, y) = stage.at(at);
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate((sin as f32 * stage.height).atan2(cos as f32 * stage.width));
+    canvas.bullet(w, 0.0, fill.clone());
+    if let Some(outline) = &skin.outline {
+        canvas.bullet(w, outline.width * stage.unit, outline.fill.paint(w));
+    }
+    canvas.restore();
 }
 
 fn texts(canvas: &mut Canvas, fonts: &mut Fonts, stage: &Stage, triggers: &[Trigger], beats: f64) {
     let shown = lower_bound(triggers, beats - 32.0)..upper_bound(triggers, beats);
     for trigger in &triggers[shown] {
-        if trigger.kind != TRIGGER_TEXT || beats > trigger.beat + trigger.duration {
-            continue;
+        if trigger.kind == TRIGGER_TEXT && beats <= trigger.beat + trigger.duration {
+            trigger_text(canvas, fonts, stage, trigger);
         }
-        let size = match trigger.size.split_once("vh") {
-            Some((vh, _)) => stage.height / 100.0 * vh.trim().parse::<f32>().unwrap_or(0.0),
-            None => trigger.size.trim_end_matches("px").trim().parse().unwrap_or(0.0),
-        };
-        let weight = match trigger.weight.as_str() {
-            "bold" => 700,
-            weight => weight.parse().unwrap_or(400),
-        };
-        let align = match trigger.align.as_str() {
-            "center" => Align::Center,
-            "right" | "end" => Align::Right,
-            _ => Align::Left,
-        };
-        let baseline = match trigger.valign.as_str() {
-            "top" | "hanging" => Baseline::Top,
-            "middle" => Baseline::Middle,
-            "bottom" => Baseline::Bottom,
-            _ => Baseline::Alphabetic,
-        };
-        let style = Style::new(Family::Montserrat, weight, size, WHITE).align(align).baseline(baseline);
-        let (x, y) = stage.at(Point::new(trigger.x, trigger.y));
-        fonts.draw(canvas, &trigger.text, x, y, &style);
     }
+}
+
+pub fn trigger_text(canvas: &mut Canvas, fonts: &mut Fonts, stage: &Stage, trigger: &Trigger) {
+    let size = match trigger.size.split_once("vh") {
+        Some((vh, _)) => stage.height / 100.0 * vh.trim().parse::<f32>().unwrap_or(0.0),
+        None => trigger.size.trim_end_matches("px").trim().parse().unwrap_or(0.0),
+    };
+    let weight = match trigger.weight.as_str() {
+        "bold" => 700,
+        weight => weight.parse().unwrap_or(400),
+    };
+    let align = match trigger.align.as_str() {
+        "center" => Align::Center,
+        "right" | "end" => Align::Right,
+        _ => Align::Left,
+    };
+    let baseline = match trigger.valign.as_str() {
+        "top" | "hanging" => Baseline::Top,
+        "middle" => Baseline::Middle,
+        "bottom" => Baseline::Bottom,
+        _ => Baseline::Alphabetic,
+    };
+    let style = Style::new(Family::Montserrat, weight, size, WHITE).align(align).baseline(baseline);
+    let (x, y) = stage.at(Point::new(trigger.x, trigger.y));
+    fonts.draw(canvas, &trigger.text, x, y, &style);
 }
 
 /* ---- Cursor ---------------------------------------------------------------------------- */
 
 fn cursor(canvas: &mut Canvas, stage: &Stage, play: &Play) {
-    let mut w = stage.cursor;
-    let adder = stage.unit * 2.5;
-    if play.cursor_down.is_some() {
-        w += adder;
-    } else if let Some(at) = play.cursor_changed_ms {
-        w += adder * (1.0 - (stage.now - at) / RELEASE_MS).clamp(0.0, 1.0) as f32;
-    }
-    let (x, y) = stage.at(play.cursor);
+    let pressed = match play.cursor_changed_ms {
+        _ if play.cursor_down.is_some() => 1.0,
+        Some(at) => release(stage.now, at),
+        None => 0.0,
+    };
+    cursor_shape(canvas, stage, play.cursor, pressed);
+}
+
+/// How much of a press is left some time after it ended.
+pub fn release(now: f64, released_ms: f64) -> f32 {
+    (1.0 - (now - released_ms) / RELEASE_MS).clamp(0.0, 1.0) as f32
+}
+
+pub fn cursor_shape(canvas: &mut Canvas, stage: &Stage, at: Point, pressed: f32) {
+    let w = stage.cursor + stage.unit * 2.5 * pressed;
+    let (x, y) = stage.at(at);
     let skin = &stage.skin.cursor;
     canvas.save();
     canvas.translate(x, y);
