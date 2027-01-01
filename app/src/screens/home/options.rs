@@ -224,7 +224,7 @@ impl Options {
 
         panel.card(game, "details", "", 4.0);
         let screen = game.screen();
-        let at = panel.row(game, "screen");
+        let at = panel.row(game, "screen_mode");
         let names = texts(game, &SCREEN_MODES.map(|(name, _)| name));
         let current = position(&SCREEN_MODES.map(|(_, mode)| mode), &screen.mode);
         if let Some(i) = still_select(game, "screen mode", at, &names, current, true) {
