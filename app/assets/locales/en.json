@@ -19,7 +19,6 @@
   "sound_driver": "Driver",
   "asio_trademark": "ASIO is a registered trademark of Steinberg Media Technologies GmbH.",
   "sound_panel": "Driver settings",
-  "sound_panel_hint": "The buffer size is set there.",
   "sound_panel_open": "Open",
   "sound_latency": "Output delay",
   "sound_refused": "The device does not take this mode, so WASAPI Shared is used.",

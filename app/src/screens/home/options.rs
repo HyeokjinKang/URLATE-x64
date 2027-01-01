@@ -327,12 +327,12 @@ impl Options {
             let logo = game.art.image("brand/asio-compatible");
             let width = area.h * logo.ratio();
             game.canvas.image(&logo, Rect::new(area.x - u_gap(game) - width, area.y, width, area.h));
-            let at = panel.row_with_hint(game, "sound_driver", "asio_trademark");
+            let at = panel.row(game, "sound_driver");
             let current = self.drivers.iter().position(|name| Some(name) == output.driver.as_ref()).unwrap_or(0);
             if let Some(i) = still_select(game, "sound driver", select_rect(game, at), &self.drivers, current, true) {
                 game.use_output(Output { mode, driver: Some(self.drivers[i].clone()) });
             }
-            let at = panel.row_with_hint(game, "sound_panel", "sound_panel_hint");
+            let at = panel.row(game, "sound_panel");
             let label = game.lang.get("sound_panel_open").to_owned();
             if button(game, "sound panel", at, &label, Kind::Arrow) {
                 game.audio.open_driver_panel();

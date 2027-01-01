@@ -19,7 +19,6 @@
   "sound_driver": "드라이버",
   "asio_trademark": "ASIO is a registered trademark of Steinberg Media Technologies GmbH.",
   "sound_panel": "드라이버 설정",
-  "sound_panel_hint": "버퍼 크기는 드라이버 설정에서 바꿀 수 있습니다.",
   "sound_panel_open": "열기",
   "sound_latency": "출력 지연",
   "sound_refused": "이 장치에서 선택한 방식을 쓸 수 없어 WASAPI Shared로 재생합니다.",
