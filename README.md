@@ -57,6 +57,17 @@ A release without the installer of its own version, such as after step 1 was for
 | Borderless  | The monitor stays as it is, and the game is drawn in the resolution and scaled to cover it |
 | Window      | That of the window                                                                          |
 
+## Sound output
+
+Chosen in the settings under `Sound`, next to the delay that is measured for it. When the device refuses a mode, the shared one is used and the settings say so.
+
+| Mode         | Meaning                                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------------------------- |
+| Shared       | WASAPI with the shortest period of the driver. Other programs can be heard as well                          |
+| Shared (RAW) | As above, without the effects of the driver, on devices that can leave them out                             |
+| Exclusive    | WASAPI without the mixer of Windows. Other programs are silent on the device while the game is open         |
+| ASIO®        | Through an installed 64-bit ASIO driver, which sets the buffer size. Only offered where there is a driver   |
+
 ## Options
 
 | Option                                                            | Meaning                                   |
@@ -99,4 +110,6 @@ ffmpeg -i croissant.mp4 -vn -c:a libvorbis -q:a 6 croissant.ogg
 ## License
 
 The source code is licensed under the [AGPLv3](LICENSE). The license does not apply to the assets used in the game, and the fonts have [their own](app/assets/fonts/README.md).
+`app/src/audio/output/asio.rs` follows the interface of the ASIO SDK 2.3.4 by Steinberg, used under the GPLv3, which allows to combine it with the AGPLv3.
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 Brand "URLATE" and its logo are credited to Coupyworks.

@@ -10,7 +10,7 @@ use crate::ui::scroll::Scroll;
 const SECTIONS: [(&str, &[&str]); 5] = [
     ("info_game_title", &["info_game_p1", "info_game_p2", "info_game_p3"]),
     ("info_lite_title", &["info_lite_p1", "info_lite_p2", "info_lite_p3", "info_lite_p4", "info_lite_p5"]),
-    ("info_source_title", &["", "info_source_p1"]),
+    ("info_source_title", &["", "info_source_p1", "asio_trademark"]),
     ("info_news_title", &[""]),
     ("info_upkeep_title", &["info_upkeep_p1", "info_upkeep_p2", "info_upkeep_p3"]),
 ];

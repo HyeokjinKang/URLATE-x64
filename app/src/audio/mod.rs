@@ -6,14 +6,18 @@ mod output;
 
 pub use clip::Clip;
 pub use mixer::{Group, VoiceId};
+pub use output::{Mode, Output, State, drivers};
 
 use mixer::{Command, Event, Start};
-use output::{Links, Playhead};
+use output::{Control, Engine, Playhead};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// Longest wait for a driver to let go of the device at the end
+const QUIT_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy)]
 pub struct Playback {
@@ -46,7 +50,7 @@ pub struct Audio {
     commands: Sender<Command>,
     events: Receiver<Event>,
     playhead: Arc<Playhead>,
-    is_quitting: Arc<AtomicBool>,
+    control: Arc<Control>,
     thread: Option<JoinHandle<()>>,
     voices: HashMap<VoiceId, Voice>,
     next_id: VoiceId,
@@ -54,27 +58,25 @@ pub struct Audio {
 
 impl Drop for Audio {
     fn drop(&mut self) {
-        self.is_quitting.store(true, Relaxed);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+        self.control.quit();
+        let Some(thread) = self.thread.take() else { return };
+        let started = Instant::now();
+        while !thread.is_finished() && started.elapsed() < QUIT_WAIT {
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 }
 
 impl Audio {
-    pub fn new() -> Self {
+    /// `window` is that of the game.
+    pub fn new(window: isize, output: Output) -> Self {
         let (commands, command_receiver) = channel();
         let (event_sender, events) = channel();
         let playhead = Arc::new(Playhead::default());
-        let is_quitting = Arc::new(AtomicBool::new(false));
-        let links = Links {
-            commands: command_receiver,
-            events: event_sender,
-            playhead: playhead.clone(),
-            is_quitting: is_quitting.clone(),
-        };
-        let thread = std::thread::Builder::new().name("audio".into()).spawn(move || output::run(links)).ok();
-        Self { commands, events, playhead, is_quitting, thread, voices: HashMap::new(), next_id: 1 }
+        let control = Arc::new(Control::new(window, output));
+        let engine = Engine::new(command_receiver, event_sender, playhead.clone(), control.clone());
+        let thread = std::thread::Builder::new().name("audio".into()).spawn(move || output::run(engine)).ok();
+        Self { commands, events, playhead, control, thread, voices: HashMap::new(), next_id: 1 }
     }
 
     fn send(&self, command: Command) {
@@ -199,7 +201,16 @@ impl Audio {
         self.playhead.latency_ms()
     }
 
-    pub fn is_silent(&self) -> bool {
-        self.playhead.is_silent()
+    /// How the sound reaches the speakers now.
+    pub fn state(&self) -> State {
+        self.control.state()
+    }
+
+    pub fn use_output(&self, output: Output) {
+        self.control.choose(output);
+    }
+
+    pub fn open_driver_panel(&self) {
+        self.control.open_panel();
     }
 }

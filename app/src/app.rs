@@ -2,7 +2,7 @@
 
 use crate::account::{Account, News};
 use crate::args::Args;
-use crate::audio::{Audio, Group};
+use crate::audio::{Audio, Group, Output};
 use crate::gfx::device::{Device, Driver};
 use crate::gfx::{Canvas, Color, Fonts, Rect, Style};
 use crate::keys;
@@ -135,6 +135,12 @@ impl Game {
 
     pub fn use_screen(&mut self, screen: ScreenOption) {
         self.remote.set_screen(screen);
+        self.save_soon();
+    }
+
+    pub fn use_output(&mut self, output: Output) {
+        self.audio.use_output(output.clone());
+        self.device.sound_output = output;
         self.save_soon();
     }
 
@@ -374,7 +380,7 @@ impl App {
             fonts: Fonts::new(),
             art: Art::new(),
             pictures: Pictures::default(),
-            audio: Audio::new(),
+            audio: Audio::new(remote.hwnd().0 as isize, local.sound_output.clone()),
             sounds: Sounds::new(),
             music: Music::default(),
             ui: Ui::default(),
@@ -491,12 +497,12 @@ impl App {
                 }
                 Command::Shot(path) => self.shot = Some(path),
                 Command::Stats => println!(
-                    "{}, {} fps with up to {:.0} ms between frames on {}, audio {} at {:.1} ms",
+                    "{}, {} fps with up to {:.0} ms between frames on {}, audio {:?} at {:.1} ms",
                     self.screen.report(),
                     self.game.fps,
                     std::mem::take(&mut self.longest_ms),
                     self.device.adapter,
-                    if self.game.audio.is_silent() { "off" } else { "on" },
+                    self.game.audio.state(),
                     self.game.audio.latency_ms(),
                 ),
                 Command::Quit => self.game.is_quitting = true,
