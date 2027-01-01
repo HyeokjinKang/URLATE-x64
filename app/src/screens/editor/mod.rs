@@ -116,7 +116,7 @@ impl Screen for EditorScreen {
 
     fn report(&self) -> String {
         match &self.phase {
-            Phase::Start(_) => "editor start".to_owned(),
+            Phase::Start(_) => "editor".to_owned(),
             Phase::Editing(editor) => editor.report(),
             Phase::Gone => String::new(),
         }
@@ -206,7 +206,9 @@ pub struct Editor {
     timeline: TimelineView,
     picking: Option<Picking>,
     draft_at: Option<f64>,
-    /// State of the chart that the title and the draft were made for
+    /// Revision of the chart the draft was last planned for
+    drafted: u64,
+    /// State of the chart that the title shows
     seen: Seen,
     /// Parts of the window that lie over the field and the timeline
     covered: Vec<Rect>,
@@ -312,6 +314,7 @@ impl Editor {
             timeline: TimelineView::default(),
             picking: None,
             draft_at: None,
+            drafted: 0,
             seen: Seen::default(),
             covered: Vec::new(),
         }
@@ -327,8 +330,8 @@ impl Editor {
     fn report(&self) -> String {
         let pattern = self.doc.pattern();
         format!(
-            "editor {} with {} notes, {} bullets, {} triggers, {} selected, at {:.2} beats{}{}",
-            if self.song.is_loaded() { "ready" } else { "loading" },
+            "{} with {} notes, {} bullets, {} triggers, {} selected, at {:.2} beats{}{}",
+            if self.song.is_loaded() { "editing" } else { "opening" },
             pattern.notes.len(),
             pattern.bullets.len(),
             pattern.triggers.len(),
@@ -609,10 +612,10 @@ impl Editor {
     }
 
     fn keep_draft(&mut self, game: &Game) {
-        let revision = self.seen.revision;
-        let is_unsaved = self.is_unsaved();
-        if revision != self.seen.revision {
-            self.draft_at = is_unsaved.then_some(game.now + DRAFT_DELAY_MS);
+        let revision = self.doc.revision();
+        if self.drafted != revision {
+            self.drafted = revision;
+            self.draft_at = if self.is_unsaved() { self.draft_at.or(Some(game.now + DRAFT_DELAY_MS)) } else { None };
         }
         if self.draft_at.is_some_and(|at| game.now >= at) {
             self.save_draft(game);

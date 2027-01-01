@@ -8,7 +8,8 @@ It plays the same charts by the same rules as the web game and shares its accoun
 | `core` | Charts, judgement, score, auto play and replay log. No Windows code, tested against the web game |
 | `app`  | Window, graphics, audio, input, network and screens                                              |
 
-The editor is not part of it. Its button opens the web editor.
+The editor works on the same chart files as the web editor. A chart that was not saved yet is kept as `editor-draft.json` beside the settings and offered again the next time the editor opens.
+Point at `Shortcuts` in the editor to see its keys.
 
 `Mirrors public/…` at the top of a file names its counterpart in the web repository.
 

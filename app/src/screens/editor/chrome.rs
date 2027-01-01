@@ -70,9 +70,9 @@ impl Controls {
         };
         Self {
             auto: Rect::new(layout.field.right() - vh * 9.0, layout.field.y + vh, vh * 8.0, vh * 2.7),
-            play: square(vw, cy, vh * 2.2),
-            stop: square(vw + vh * 2.5, cy, vh * 2.2),
-            rate: Rect::new(vw + vh * 5.0, cy - vh * 1.1, vh * 4.5, vh * 2.2),
+            play: square(vw, cy, vh * 1.8),
+            stop: square(vw + vh * 2.0, cy, vh * 1.8),
+            rate: Rect::new(vw + vh * 4.1, cy - vh * 1.1, vh * 4.0, vh * 2.2),
             split: Rect::new(vw * 11.0, game.h - vh * 6.2, vh * 4.0, vh * 2.2),
             filters: std::array::from_fn(chip),
             zooms: [4.2, 2.0].map(|from| square(layout.right - vw * 1.5 - vh * from, game.h - vh * 5.0, vh * 2.0)),
@@ -257,10 +257,10 @@ impl Editor {
         let vh = game.u.vh(1.0);
         let icon = if self.song.is_playing() { "pause-solid" } else { "play-solid" };
         game.icon(icon, controls.play.cx(), controls.play.cy(), vh * 1.6, CONTROL);
-        game.icon("stop-solid", controls.stop.cx(), controls.stop.cy(), vh * 2.0, CONTROL);
+        game.icon("stop-solid", controls.stop.cx(), controls.stop.cy(), vh * 1.8, CONTROL);
         let style = text(500, vh * 1.7, CONTROL);
         let rate = format!("{}%", self.song.rate() * 100.0);
-        game.write(&rate, controls.rate.x, controls.rate.cy(), &style);
+        game.write(&rate, controls.rate.x, controls.rate.cy(), &style.size(vh * 1.5));
         game.write(&format!("1/{}", self.split), controls.split.x, controls.split.cy(), &style);
         for (rect, icon) in controls.zooms.into_iter().zip(["zoom-in", "zoom-out"]) {
             game.icon(icon, rect.cx(), rect.cy(), vh * 2.0, INK);

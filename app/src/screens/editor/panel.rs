@@ -172,7 +172,9 @@ impl Sheet {
         let size = game.u.vh(1.6);
         game.icon("nav-arrow-down", rect.right() - size, rect.cy(), size, SOFT);
         if game.ui.is_clicked(rect) {
-            game.popup.open(game.now, key, rect, TYPES.iter().map(|name| (*name).to_owned()).collect(), at);
+            let width = rect.w.max(game.u.vh(17.0));
+            let anchor = Rect::new(rect.right() - width, rect.y, width, rect.h);
+            game.popup.open(game.now, key, anchor, TYPES.iter().map(|name| (*name).to_owned()).collect(), at);
         }
         game.popup.take(key)
     }

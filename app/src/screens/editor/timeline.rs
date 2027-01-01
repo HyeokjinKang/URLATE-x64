@@ -572,8 +572,8 @@ impl Editor {
         let seconds = self.song.at_ms() / 1000.0;
         let text = format!("{}:{:05.2}", (seconds / 60.0).floor(), seconds % 60.0);
         let h = plan.area.h;
-        let style = Style::new(Family::Montserrat, 700, h / 14.0, BLUE).right().baseline(Baseline::Middle).tabular();
-        game.fonts.draw(&mut game.canvas, &text, plan.left - h / 20.0, plan.area.y + h / 6.0 / 1.7, &style);
+        let style = Style::new(Family::Montserrat, 700, h / 15.0, BLUE).right().baseline(Baseline::Middle).tabular();
+        game.fonts.draw(&mut game.canvas, &text, plan.left - h / 40.0, plan.area.y + h / 6.0 / 1.7, &style);
         if game.ui.is_over(Self::time_text_area(layout)) {
             game.pointer = Pointer::Hand;
         }
@@ -641,8 +641,12 @@ fn reach(bar: Bar, track: Rect) -> Rect {
 }
 
 fn diamond(canvas: &mut Canvas, x: f32, y: f32, radius: f32, ink: Color) {
-    canvas.triangle((x, y - radius), (x + radius, y), (x - radius, y), ink);
-    canvas.triangle((x - radius, y), (x + radius, y), (x, y + radius), ink);
+    let side = radius * std::f32::consts::SQRT_2;
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(std::f32::consts::FRAC_PI_4);
+    canvas.rect(Rect::centered(0.0, 0.0, side, side), ink);
+    canvas.restore();
 }
 
 fn draw_links(canvas: &mut Canvas, links: &[Link], radius: f32, px: f32) {

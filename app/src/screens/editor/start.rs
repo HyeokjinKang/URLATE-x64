@@ -62,20 +62,25 @@ impl Start {
         if game.library.tracks.is_empty() && game.library.has_failed() {
             game.library.load(&game.client);
         }
-        self.take_answers(game);
+        if self.take_answers(game) {
+            return Some(Go::Game);
+        }
         if let Some(editor) = self.open(game) {
             return Some(Go::Edit(editor));
         }
         if self.is_choosing { self.draw_songs(game) } else { self.draw_choice(game) }
     }
 
-    fn take_answers(&mut self, game: &mut Game) {
+    /// Returns whether the question about the draft was closed without an answer.
+    fn take_answers(&mut self, game: &mut Game) -> bool {
         if let Some(answer) = game.dialog.take(QUESTION) {
             let draft = self.draft.take();
-            if answer.button == Some(0) {
-                self.opening = draft.map(|Draft { pattern, path }| Opening { pattern, path, is_draft: true });
-            } else if answer.button == Some(1) {
-                game.storage().remove(DRAFT_FILE);
+            match answer.button {
+                Some(0) => {
+                    self.opening = draft.map(|Draft { pattern, path }| Opening { pattern, path, is_draft: true });
+                }
+                Some(_) => game.storage().remove(DRAFT_FILE),
+                None => return true,
             }
         }
         match self.picking.as_ref().map_or(Picked::NotYet, Picking::take) {
@@ -98,6 +103,7 @@ impl Start {
                 }
             }
         }
+        false
     }
 
     /// The editor for the chart that was opened, once the tracks are there.
