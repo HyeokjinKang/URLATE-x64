@@ -24,6 +24,23 @@ cargo build --release --target x86_64-pc-windows-msvc
 The game is the single file `target/x86_64-pc-windows-msvc/release/urlate.exe`. It runs on Windows 10 and 11.
 Settings, the login and downloaded songs are kept in `%LOCALAPPDATA%\URLATE`.
 
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) packs it into the installer, `target/installer/URLATE-v<version>-windows-x64-setup.exe`:
+
+```powershell
+./installer/build.ps1 -Exe target/x86_64-pc-windows-msvc/release/urlate.exe
+```
+
+It installs to `%LOCALAPPDATA%\Programs\URLATE` without an administrator. Uninstalling removes the downloads and keeps the settings, records and login.
+
+## Release
+
+1. Raise `version` in `Cargo.toml` and run `cargo check`, which also changes `Cargo.lock`.
+2. Push to `main`, and take the installer from the artifact `urlate-windows-x64` of the `Windows` workflow.
+3. Publish a release with the tag `v<version>` and the installer under the name it has.
+
+Every older game then asks for the update when it reaches the menu. It downloads the installer, checks its SHA-256 and runs it, and the new version starts by itself. When that does not work, the player can try again or open the release page.
+A release without the installer of its own version, such as after step 1 was forgotten, is left out.
+
 ## Keys
 
 | Key                  | Action                                                      |
@@ -56,10 +73,12 @@ Settings, the login and downloaded songs are kept in `%LOCALAPPDATA%\URLATE`.
 ```powershell
 cargo test --workspace --target x86_64-pc-windows-msvc
 ./tests/smoke.ps1 -Exe target/x86_64-pc-windows-msvc/release/urlate.exe
+./tests/install.ps1 -Setup target/installer/URLATE-v0.2.0-windows-x64-setup.exe
 ```
 
 `smoke.ps1` plays one song by script and starts another with the real mouse and keyboard, and leaves screenshots in `smoke`. `-SkipSong` leaves out the first, which takes two minutes.
-Pull requests are checked with a debug build and `-SkipSong`. A push to `main`, or a run of the `Windows` workflow by hand, does all of it and keeps `urlate.exe`.
+`install.ps1` installs the game, lets it update itself from a server on the same computer and uninstalls it. It does not run where URLATE is installed.
+Pull requests are checked with a debug build and `-SkipSong`. A push to `main`, or a run of the `Windows` workflow by hand, does all of it and keeps the installer.
 
 ## Following the web game
 

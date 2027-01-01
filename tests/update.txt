@@ -1,0 +1,17 @@
+wait 4500
+key 32
+wait 1500
+key 32
+wait 1500
+click 0.5 0.5
+wait 4000
+shot update-found.png
+click 0.42 0.54
+wait 700
+shot update-loading.png
+wait 2500
+shot update-failed.png
+click 0.4 0.54
+wait 30000
+shot update-stuck.png
+quit

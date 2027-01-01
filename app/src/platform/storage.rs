@@ -29,7 +29,6 @@ impl Storage {
         Self { root }
     }
 
-    #[cfg(test)]
     pub fn root(&self) -> &Path {
         &self.root
     }
