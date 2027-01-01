@@ -1,6 +1,7 @@
 //! What the player does with the pointer and keys on a screen, and the animations that follow.
 
 use super::ease::Ease;
+use super::field::Fields;
 use crate::gfx::Rect;
 use crate::keys;
 use crate::platform::window::{Button, Input};
@@ -40,6 +41,10 @@ pub struct Ui {
     pub now: f64,
     pub pointer: Option<(f32, f32)>,
     pub is_shift_down: bool,
+    pub is_ctrl_down: bool,
+    pub is_alt_down: bool,
+    /// The box that takes letters
+    pub fields: Fields,
     pub keys: Vec<KeyPress>,
     /// Notches turned since the last frame
     pub wheel: f32,
@@ -66,6 +71,7 @@ pub fn id(key: impl Hash) -> u64 {
 
 impl Ui {
     pub fn on_input(&mut self, input: &Input) {
+        self.fields.on_input(input, self.is_ctrl_down, self.is_shift_down);
         match *input {
             Input::Pointer { x, y } => self.pointer = Some((x, y)),
             Input::PointerLeft if self.pressed.is_none() => self.pointer = None,
@@ -75,8 +81,12 @@ impl Ui {
             }
             Input::Button { button: Button::Left, is_down: false } => self.released = true,
             Input::Wheel { notches } => self.wheel += notches,
+            Input::Key { vk: keys::CONTROL, is_down, .. } => self.is_ctrl_down = is_down,
+            Input::Key { vk: keys::ALT, is_down, .. } => self.is_alt_down = is_down,
             Input::Key { vk, is_down: true, is_repeat } => self.keys.push(KeyPress { vk, is_repeat }),
             Input::Focus(false) => {
+                self.is_ctrl_down = false;
+                self.is_alt_down = false;
                 self.released = false;
                 self.pressed = None;
                 self.held = None;
@@ -93,6 +103,7 @@ impl Ui {
     }
 
     pub fn end(&mut self) {
+        self.fields.end();
         self.keys.clear();
         self.wheel = 0.0;
         self.just_pressed = false;
@@ -122,6 +133,15 @@ impl Ui {
         self.released = false;
         self.pressed = None;
         self.just_pressed = false;
+    }
+
+    /// The button went down in this frame.
+    pub fn is_pressed(&self) -> bool {
+        self.is_listening() && self.just_pressed
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.pressed.is_some() && !self.released
     }
 
     fn is_listening(&self) -> bool {
@@ -181,12 +201,17 @@ impl Ui {
         self.held == Some(id(key))
     }
 
+    /// Whether keys are shortcuts right now, and not letters of a text.
+    pub fn takes_keys(&self) -> bool {
+        self.is_listening() && self.typed.is_none() && !self.fields.is_open()
+    }
+
     pub fn is_key(&self, vk: u16) -> bool {
-        self.is_listening() && self.typed.is_none() && self.keys.iter().any(|key| key.vk == vk && !key.is_repeat)
+        self.takes_keys() && self.keys.iter().any(|key| key.vk == vk && !key.is_repeat)
     }
 
     pub fn is_key_or_repeat(&self, vk: u16) -> bool {
-        self.is_listening() && self.typed.is_none() && self.keys.iter().any(|key| key.vk == vk)
+        self.takes_keys() && self.keys.iter().any(|key| key.vk == vk)
     }
 
     /* ---- Typing ------------------------------------------------------------------- */

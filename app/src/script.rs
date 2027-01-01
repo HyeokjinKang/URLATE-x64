@@ -1,7 +1,7 @@
 //! Self test: a text file with one command per line that drives the game without a player.
 //!
 //! `wait <ms>`, `await <screen> <ms>`, `key <vk>`, `down <vk>`, `up <vk>`, `at <x> <y>` and `click <x> <y>` in shares of the
-//! window, `press` and `release` for the left button, `move <x> <y>` for the captured mouse, `wheel <notches>`,
+//! window, `press` and `release` for the left button, `move <x> <y>` for the captured mouse, `wheel <notches>`, `type <text>`,
 //! `shot <file>`, `stats`, `quit`
 
 use crate::platform::window::{Button, Input};
@@ -64,6 +64,10 @@ impl Script {
                 "release" => commands.push_back(button(false)),
                 "move" => commands.push_back(Command::Input(Input::Move { x: number(0), y: number(1) })),
                 "wheel" => commands.push_back(Command::Input(Input::Wheel { notches: number(0) as f32 })),
+                "type" => {
+                    let text = line.trim_start().strip_prefix("type ").unwrap_or_default();
+                    commands.extend(text.chars().map(|letter| Command::Input(Input::Char(letter))));
+                }
                 "shot" => commands.extend(rest.first().map(|path| Command::Shot(PathBuf::from(path)))),
                 "stats" => commands.push_back(Command::Stats),
                 "quit" => commands.push_back(Command::Quit),

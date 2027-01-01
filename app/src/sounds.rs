@@ -11,11 +11,13 @@ macro_rules! sounds {
 }
 
 const HITS: [&[u8]; 6] = sounds!("hitsounds": "default", "tick", "metal", "hihat", "clap", "blip");
+const METRONOME: &[u8] = include_bytes!("../assets/sounds/metronome.ogg");
 const HOLD_TICKS: [&[u8]; 6] = sounds!("holdticks": "default", "tick", "metal", "hihat", "clap", "blip");
 
 pub struct Sounds {
     hits: Vec<Arc<Clip>>,
     hold_ticks: Vec<Arc<Clip>>,
+    pub metronome: Arc<Clip>,
 }
 
 fn decode(files: &[&[u8]]) -> Vec<Arc<Clip>> {
@@ -25,7 +27,7 @@ fn decode(files: &[&[u8]]) -> Vec<Arc<Clip>> {
 
 impl Sounds {
     pub fn new() -> Self {
-        Self { hits: decode(&HITS), hold_ticks: decode(&HOLD_TICKS) }
+        Self { hits: decode(&HITS), hold_ticks: decode(&HOLD_TICKS), metronome: decode(&[METRONOME]).remove(0) }
     }
 
     fn index(name: &str) -> usize {

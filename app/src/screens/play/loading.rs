@@ -39,6 +39,26 @@ pub struct Loaded {
     pub skin: Skin,
 }
 
+pub fn load_song(game: &Game, file: &str, resolution: &str) -> Pending<Arc<Clip>> {
+    let path = format!("/tracks/{resolution}/{file}.ogg");
+    game.client.run(move |link| {
+        let bytes = link.file(&path, Freshness::Days(30))?;
+        Clip::decode(bytes).map(Arc::new).map_err(|_| NetError::BadBody)
+    })
+}
+
+pub fn load_skin(game: &Game, name: &str) -> Pending<Skin> {
+    if name == "Default" {
+        return Task::ready(Ok(Skin::default()));
+    }
+    let path = format!("/skins/{name}.json");
+    game.client.run(move |link| {
+        let bytes = link.file(&path, Freshness::Days(1))?;
+        let value = serde_json::from_slice(&bytes).map_err(|_| NetError::BadBody)?;
+        Skin::parse(&value).ok_or(NetError::BadBody)
+    })
+}
+
 impl Loading {
     pub fn start(game: &Game, setup: &Setup) -> Self {
         let file = setup.track.file_name.clone();
@@ -46,36 +66,32 @@ impl Loading {
             Some(difficulty) => format!("/URLATE-patterns/{file}/{difficulty}.json"),
             None => format!("/URLATE-patterns/tutorial/0_{}.json", if game.lang.is_korean() { "ko" } else { "en" }),
         };
-        let resolution = if setup.difficulty.is_some() { game.settings.sound.res.as_str() } else { "192kbps" };
-        let song_path = format!("/tracks/{resolution}/{file}.ogg");
+        let resolution = if setup.difficulty.is_some() || setup.test.is_some() {
+            game.settings.sound.res.as_str()
+        } else {
+            "192kbps"
+        };
         let album_res = game.settings.display.album_res;
-        let skin_name = game.settings.game.skin.clone();
-        Self {
-            chart: game.client.run(move |link| {
+        let song = load_song(game, &file, resolution);
+        let chart = match &setup.test {
+            Some(pattern) => Task::ready(Ok(Chart { pattern: pattern.clone(), hash: String::new() })),
+            None => game.client.run(move |link| {
                 let bytes = link.file(&chart_path, Freshness::Checked)?;
                 let text = std::str::from_utf8(&bytes).map_err(|_| NetError::BadBody)?;
                 let pattern = Pattern::parse(text).map_err(|_| NetError::BadBody)?;
                 Ok(Chart { pattern: Arc::new(pattern), hash: pattern_hash(&bytes) })
             }),
-            song: game.client.run(move |link| {
-                let bytes = link.file(&song_path, Freshness::Days(30))?;
-                Clip::decode(bytes).map(Arc::new).map_err(|_| NetError::BadBody)
-            }),
+        };
+        Self {
+            chart,
+            song,
             album: game.client.run(move |link| {
                 let image = link.album(&file, album_res)?;
                 let backdrop = blurred(&image, Look { blur: 10.0, saturation: 1.0, brightness: 1.0 });
                 Ok(Album { picture: Arc::new(Texture::from_straight(image)), backdrop: Arc::new(backdrop) })
             }),
             author: None,
-            skin: if skin_name == "Default" {
-                Task::ready(Ok(Skin::default()))
-            } else {
-                game.client.run(move |link| {
-                    let bytes = link.file(&format!("/skins/{skin_name}.json"), Freshness::Days(1))?;
-                    let value = serde_json::from_slice(&bytes).map_err(|_| NetError::BadBody)?;
-                    Skin::parse(&value).ok_or(NetError::BadBody)
-                })
-            },
+            skin: load_skin(game, &game.settings.game.skin),
         }
     }
 
@@ -166,7 +182,7 @@ impl Loading {
         self.draw_state(game, y, since);
         let name = text(800, 16.0 * px, WHITE).right();
         game.fonts.draw(&mut game.canvas, "URLATE", game.u.vw(98.0), h - game.u.vh(2.0) - 9.6 * px, &name);
-        if setup.difficulty.is_some() && !credits.comment.is_empty() {
+        if (setup.difficulty.is_some() || setup.test.is_some()) && !credits.comment.is_empty() {
             self.draw_author(game, &credits.comment);
         }
     }

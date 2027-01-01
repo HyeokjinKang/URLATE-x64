@@ -2,7 +2,7 @@
 
 use super::clock;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::*};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use windows::Win32::Foundation::{
@@ -16,7 +16,11 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, SetEvent};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
-use windows::Win32::UI::Input::Ime::ImmAssociateContext;
+use windows::Win32::UI::Input::Ime::{
+    CFS_POINT, COMPOSITIONFORM, CPS_CANCEL, GCS_COMPSTR, GCS_RESULTSTR, IACE_DEFAULT, IME_COMPOSITION_STRING,
+    ImmAssociateContext, ImmAssociateContextEx, ImmGetCompositionStringW, ImmGetContext, ImmNotifyIME,
+    ImmReleaseContext, ImmSetCompositionWindow, NI_COMPOSITIONSTR,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, VIRTUAL_KEY, VK_F4, VK_F11, VK_LWIN, VK_RETURN, VK_RWIN,
 };
@@ -26,6 +30,10 @@ use windows::core::{HSTRING, PCWSTR, Result, w};
 
 const WM_APPLY: u32 = WM_APP + 1;
 const WM_FULLSCREEN: u32 = WM_APP + 2;
+/// Bit of lParam in WM_IME_SETCONTEXT for the composition window of the system
+const SHOW_COMPOSITION_WINDOW: isize = 1 << 31;
+/// No text is being typed.
+const NO_CARET: u64 = u64::MAX;
 const ICON_ID: usize = 1;
 const MIN_WIDTH: i32 = 960;
 const MIN_HEIGHT: i32 = 540;
@@ -69,6 +77,10 @@ pub enum Input {
     Wheel {
         notches: f32,
     },
+    /// A letter for the text being typed
+    Char(char),
+    /// Letters the input method is still putting together
+    Composing(String),
     Resize {
         width: u32,
         height: u32,
@@ -98,6 +110,7 @@ pub enum Capture {
 pub enum Pointer {
     Arrow,
     Hand,
+    Text,
     Hidden,
 }
 
@@ -105,6 +118,8 @@ pub enum Pointer {
 struct Wanted {
     capture: AtomicU8,
     pointer: AtomicU8,
+    /// Position of the caret in px of the window, x in the low half
+    caret: AtomicU64,
     is_fullscreen: AtomicBool,
 }
 
@@ -167,6 +182,14 @@ impl Remote {
         }
     }
 
+    /// Turn the input method on at the caret of a text, or off without one.
+    pub fn set_caret(&self, caret: Option<(f32, f32)>) {
+        let packed = caret.map_or(NO_CARET, |(x, y)| u64::from(x.max(0.0) as u32) | u64::from(y.max(0.0) as u32) << 32);
+        if self.wanted.caret.swap(packed, AcqRel) != packed {
+            self.post(WM_APPLY);
+        }
+    }
+
     pub fn is_fullscreen(&self) -> bool {
         self.wanted.is_fullscreen.load(Acquire)
     }
@@ -220,13 +243,16 @@ struct State {
     restore: Option<(WINDOWPLACEMENT, WINDOW_STYLE)>,
     held: Vec<u16>,
     is_tracking: bool,
+    is_typing: bool,
+    /// First half of a letter outside the basic plane
+    surrogate: Option<u16>,
 }
 
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
-static CURSORS: OnceLock<[isize; 2]> = OnceLock::new();
+static CURSORS: OnceLock<[isize; 3]> = OnceLock::new();
 
 impl State {
     fn send_at(&self, at_ms: f64, input: Input) {
@@ -291,10 +317,71 @@ fn apply_pointer() {
     let cursor = match pointer {
         p if p == Pointer::Hidden as u8 => None,
         p if p == Pointer::Hand as u8 => Some(HCURSOR(cursors[1] as *mut _)),
+        p if p == Pointer::Text as u8 => Some(HCURSOR(cursors[2] as *mut _)),
         _ => Some(HCURSOR(cursors[0] as *mut _)),
     };
     // SAFETY: the cursors are shared system cursors.
     unsafe { SetCursor(cursor) };
+}
+
+/* ---- Text input ------------------------------------------------------------------ */
+
+fn apply_caret(window: HWND) {
+    let Some((caret, was_typing)) = with_state(|state| {
+        let caret = state.wanted.caret.load(Acquire);
+        (caret, std::mem::replace(&mut state.is_typing, caret != NO_CARET))
+    }) else {
+        return;
+    };
+    // SAFETY: plain calls on the thread that owns the window. The context is released after use.
+    unsafe {
+        if caret == NO_CARET {
+            if was_typing {
+                let context = ImmGetContext(window);
+                let _ = ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+                let _ = ImmReleaseContext(window, context);
+                ImmAssociateContext(window, Default::default());
+            }
+            return;
+        }
+        if !was_typing {
+            let _ = ImmAssociateContextEx(window, Default::default(), IACE_DEFAULT);
+        }
+        let form = COMPOSITIONFORM {
+            dwStyle: CFS_POINT,
+            ptCurrentPos: POINT { x: caret as u32 as i32, y: (caret >> 32) as i32 },
+            ..Default::default()
+        };
+        let context = ImmGetContext(window);
+        let _ = ImmSetCompositionWindow(context, &form);
+        let _ = ImmReleaseContext(window, context);
+    }
+}
+
+fn composition(window: HWND, part: IME_COMPOSITION_STRING) -> String {
+    // SAFETY: the buffer has the size the first call asked for.
+    unsafe {
+        let context = ImmGetContext(window);
+        let size = ImmGetCompositionStringW(context, part, None, 0).max(0) as u32;
+        let mut units = vec![0u16; size as usize / 2];
+        ImmGetCompositionStringW(context, part, Some(units.as_mut_ptr().cast()), size);
+        let _ = ImmReleaseContext(window, context);
+        String::from_utf16_lossy(&units)
+    }
+}
+
+fn on_char(unit: u16) {
+    with_state(|state| {
+        let units = [state.surrogate.take().unwrap_or(unit), unit];
+        if (0xD800..0xDC00).contains(&unit) {
+            state.surrogate = Some(unit);
+            return;
+        }
+        let start = usize::from(units[0] == unit);
+        for letter in char::decode_utf16(units[start..].iter().copied()).flatten().filter(|c| !c.is_control()) {
+            state.send(Input::Char(letter));
+        }
+    });
 }
 
 fn toggle_fullscreen(window: HWND) {
@@ -507,6 +594,30 @@ extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam:
             });
             return LRESULT(0);
         }
+        WM_CHAR => {
+            on_char(wparam.0 as u16);
+            return LRESULT(0);
+        }
+        WM_IME_SETCONTEXT => {
+            let lparam = LPARAM(lparam.0 & !SHOW_COMPOSITION_WINDOW);
+            // SAFETY: the default procedure shows the rest of the input method.
+            return unsafe { DefWindowProcW(window, message, wparam, lparam) };
+        }
+        WM_IME_STARTCOMPOSITION => return LRESULT(0),
+        WM_IME_COMPOSITION => {
+            let parts = lparam.0 as u32;
+            if parts & GCS_RESULTSTR.0 != 0 {
+                let result = composition(window, GCS_RESULTSTR);
+                with_state(|state| result.chars().for_each(|letter| state.send(Input::Char(letter))));
+            }
+            let letters = if parts & GCS_COMPSTR.0 != 0 { composition(window, GCS_COMPSTR) } else { String::new() };
+            with_state(|state| state.send(Input::Composing(letters)));
+            return LRESULT(0);
+        }
+        WM_IME_ENDCOMPOSITION => {
+            with_state(|state| state.send(Input::Composing(String::new())));
+            return LRESULT(0);
+        }
         WM_SETCURSOR if (lparam.0 as u32 & 0xFFFF) == HTCLIENT => {
             apply_pointer();
             return LRESULT(1);
@@ -514,6 +625,7 @@ extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam:
         WM_APPLY => {
             apply_capture(window);
             apply_pointer();
+            apply_caret(window);
             return LRESULT(0);
         }
         WM_FULLSCREEN => {
@@ -627,7 +739,11 @@ pub fn run(
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let instance = GetModuleHandleW(None)?;
-        let _ = CURSORS.set([LoadCursorW(None, IDC_ARROW)?.0 as isize, LoadCursorW(None, IDC_HAND)?.0 as isize]);
+        let _ = CURSORS.set([
+            LoadCursorW(None, IDC_ARROW)?.0 as isize,
+            LoadCursorW(None, IDC_HAND)?.0 as isize,
+            LoadCursorW(None, IDC_IBEAM)?.0 as isize,
+        ]);
         let class = WNDCLASSW {
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(procedure),
@@ -644,6 +760,7 @@ pub fn run(
         let wanted = Arc::new(Wanted {
             capture: AtomicU8::new(Capture::None as u8),
             pointer: AtomicU8::new(Pointer::Arrow as u8),
+            caret: AtomicU64::new(NO_CARET),
             is_fullscreen: AtomicBool::new(false),
         });
         STATE.set(Some(State {
@@ -654,6 +771,8 @@ pub fn run(
             restore: None,
             held: Vec::new(),
             is_tracking: false,
+            is_typing: false,
+            surrogate: None,
         }));
 
         let mut frame = RECT { left: 0, top: 0, right: 1280, bottom: 720 };

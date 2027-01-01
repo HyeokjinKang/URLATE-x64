@@ -13,7 +13,6 @@ use crate::gfx::{BLACK, Color, Rect, WHITE};
 use crate::keys;
 use crate::net::api::Notice;
 use crate::platform::clock;
-use crate::platform::storage::open_in_browser;
 use crate::screens::play::Setup;
 use crate::ui::dialog::Question;
 use crate::ui::ease::{EASE, Ease};
@@ -108,10 +107,7 @@ impl Menu {
         game.canvas.restore();
         match picked? {
             0 => Some(Go::Open(Box::new(Select::new(game)))),
-            1 => {
-                open_in_browser(&format!("{}/editor", game.client.addresses().site));
-                None
-            }
+            1 => Some(Go::Edit),
             2 => Some(Go::Open(Box::new(Ranking::new(game)))),
             _ => Some(Go::Open(Box::new(About::default()))),
         }

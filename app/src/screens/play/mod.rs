@@ -1,6 +1,6 @@
 //! A play from its loading screen to its result.
 
-mod loading;
+pub mod loading;
 mod pause;
 mod result;
 
@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use urlate_core::autoplay::AutoPlay;
 use urlate_core::motion::Point;
+use urlate_core::pattern::Pattern;
 use urlate_core::play::{Key, Moment, Options, Play};
 use urlate_core::replay::ReplaySettings;
 
@@ -49,6 +50,8 @@ pub struct Setup {
     pub hides_text: bool,
     /// Best score so far, to announce a new record
     pub best_score: Option<i64>,
+    /// Chart of the editor to try out instead of a published one
+    pub test: Option<Arc<Pattern>>,
 }
 
 impl Setup {
@@ -66,7 +69,12 @@ impl Setup {
             is_auto: false,
             hides_text: false,
             best_score: None,
+            test: None,
         }
+    }
+
+    fn is_tutorial(&self) -> bool {
+        self.difficulty.is_none() && self.test.is_none()
     }
 
     fn is_recorded(&self) -> bool {
@@ -77,6 +85,7 @@ impl Setup {
     fn difficulty_text(&self) -> (&'static str, String) {
         match self.difficulty {
             Some(i) => (DIFFICULTY_NAMES[i.min(2)], self.track.difficulty[i.min(2)].to_string()),
+            None if self.test.is_some() => ("Test", "Mode".into()),
             None => ("Tutorial", "Mode".into()),
         }
     }
@@ -89,6 +98,8 @@ pub struct PlayScreen {
     credits: Credits,
     result_sound: Pending<Arc<Clip>>,
     run: Option<Run>,
+    /// The screen that started a test play
+    from: Option<Box<dyn Screen>>,
 }
 
 /// The play itself, from the click on the loading screen on.
@@ -120,12 +131,20 @@ impl PlayScreen {
             let bytes = link.file(RESULT_SOUND, Freshness::Days(30))?;
             Clip::decode(bytes).map(Arc::new).map_err(|_| NetError::BadBody)
         });
-        Self { setup, since: game.now, loading, credits, result_sound, run: None }
+        Self { setup, since: game.now, loading, credits, result_sound, run: None, from: None }
     }
 
-    fn leave(&self, game: &mut Game) -> Box<dyn Screen> {
+    /// Try out a chart, and go back to the screen it came from.
+    pub fn test(game: &Game, setup: Setup, from: Box<dyn Screen>) -> Self {
+        Self { from: Some(from), ..Self::new(game, setup) }
+    }
+
+    fn leave(&mut self, game: &mut Game) -> Box<dyn Screen> {
         if let Some(voice) = self.run.as_ref().and_then(|run| run.voice) {
             game.audio.stop(voice, LEAVE_FADE_MS);
+        }
+        if let Some(from) = self.from.take() {
+            return from;
         }
         let entry = if self.setup.difficulty.is_some() { Entry::Select } else { Entry::Menu };
         Box::new(HomeScreen::new(game, entry))
@@ -174,7 +193,7 @@ impl Screen for PlayScreen {
                     }
                     None => {}
                 }
-            } else if choice == Some(Choice::Leave) && self.setup.difficulty.is_none() {
+            } else if choice == Some(Choice::Leave) && self.setup.is_tutorial() {
                 ask_to_skip(game);
             } else if choice == Some(Choice::Leave) {
                 return Some(self.leave(game));
@@ -555,7 +574,8 @@ impl Run {
                 }
             }
             Some(_) => {}
-            None => game.finish_tutorial(),
+            None if setup.is_tutorial() => game.finish_tutorial(),
+            None => {}
         }
         self.outcome = Some(outcome);
     }

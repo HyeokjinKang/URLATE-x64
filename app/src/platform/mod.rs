@@ -1,6 +1,8 @@
 //! Windows specifics: the window, input and time.
 
+pub mod clipboard;
 pub mod clock;
+pub mod files;
 pub mod storage;
 pub mod window;
 

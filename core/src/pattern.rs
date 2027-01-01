@@ -1,7 +1,7 @@
 //! Chart files and their timing. Mirrors public/modules/pattern.js.
 
-use serde::{Deserialize, Deserializer};
-use serde_json::Value;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 pub const NOTE_TAP: u8 = 0;
@@ -15,6 +15,8 @@ pub const TRIGGER_OPACITY: i32 = 3;
 pub const TRIGGER_SPEED: i32 = 4;
 pub const TRIGGER_TEXT: i32 = 5;
 pub const TRIGGER_END: i32 = 6;
+/// A trigger whose type isn't chosen yet.
+pub const TRIGGER_NONE: i32 = -1;
 
 fn as_number(value: &Value) -> f64 {
     match value {
@@ -45,6 +47,26 @@ fn is_left<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(Value::deserialize(d)?.as_str() == Some("L"))
 }
 
+/// Whole numbers are written without a fraction, like JavaScript does.
+fn write_number<S: Serializer>(value: &f64, s: S) -> Result<S::Ok, S::Error> {
+    const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+    if value.fract() == 0.0 && value.abs() <= MAX_SAFE_INTEGER {
+        return s.serialize_i64(*value as i64);
+    }
+    s.serialize_f64(*value)
+}
+
+fn write_side<S: Serializer>(is_left: &bool, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(if *is_left { "L" } else { "R" })
+}
+
+fn write_weight<S: Serializer>(weight: &str, s: S) -> Result<S::Ok, S::Error> {
+    match weight.parse::<i64>() {
+        Ok(number) => s.serialize_i64(number),
+        Err(_) => s.serialize_str(weight),
+    }
+}
+
 fn one() -> f64 {
     1.0
 }
@@ -53,7 +75,7 @@ fn up() -> i32 {
     1
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Information {
     #[serde(default, deserialize_with = "text")]
     pub version: String,
@@ -65,28 +87,31 @@ pub struct Information {
     pub author: String,
     #[serde(default, deserialize_with = "text")]
     pub comment: String,
-    #[serde(deserialize_with = "number")]
+    #[serde(deserialize_with = "number", serialize_with = "write_number")]
     pub bpm: f64,
-    #[serde(deserialize_with = "number")]
+    #[serde(deserialize_with = "number", serialize_with = "write_number")]
     pub speed: f64,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub offset: f64,
+    /// Keys this version doesn't know.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Note {
-    #[serde(deserialize_with = "number")]
+    #[serde(deserialize_with = "number", serialize_with = "write_number")]
     pub beat: f64,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub x: f64,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub y: f64,
     #[serde(default, rename = "value", deserialize_with = "integer")]
     pub kind: i32,
     /// Wheel direction. 1: up, -1: down
     #[serde(default = "up", deserialize_with = "integer")]
     pub direction: i32,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub duration: f64,
 }
 
@@ -100,45 +125,45 @@ impl Note {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bullet {
-    #[serde(deserialize_with = "number")]
+    #[serde(deserialize_with = "number", serialize_with = "write_number")]
     pub beat: f64,
-    #[serde(rename = "direction", deserialize_with = "is_left")]
+    #[serde(rename = "direction", deserialize_with = "is_left", serialize_with = "write_side")]
     pub from_left: bool,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub location: f64,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub angle: f64,
-    #[serde(default = "one", deserialize_with = "number")]
+    #[serde(default = "one", deserialize_with = "number", serialize_with = "write_number")]
     pub speed: f64,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Trigger {
-    #[serde(deserialize_with = "number")]
+    #[serde(deserialize_with = "number", serialize_with = "write_number")]
     pub beat: f64,
     #[serde(rename = "value", deserialize_with = "integer")]
     pub kind: i32,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub num: f64,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub bpm: f64,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub opacity: f64,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub speed: f64,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub duration: f64,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub x: f64,
-    #[serde(default, deserialize_with = "number")]
+    #[serde(default, deserialize_with = "number", serialize_with = "write_number")]
     pub y: f64,
     #[serde(default, deserialize_with = "text")]
     pub align: String,
     #[serde(default, deserialize_with = "text")]
     pub valign: String,
-    #[serde(default, deserialize_with = "text")]
+    #[serde(default, deserialize_with = "text", serialize_with = "write_weight")]
     pub weight: String,
     #[serde(default, deserialize_with = "text")]
     pub size: String,
@@ -146,13 +171,16 @@ pub struct Trigger {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pattern {
     pub information: Information,
     #[serde(rename = "patterns")]
     pub notes: Vec<Note>,
     pub bullets: Vec<Bullet>,
     pub triggers: Vec<Trigger>,
+    /// Keys this version doesn't know.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 #[derive(Debug)]
@@ -200,6 +228,11 @@ impl Pattern {
             }
         }
         Ok(pattern)
+    }
+
+    /// The chart as the web editor writes it.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
     }
 
     /// Beat of the end trigger, if the chart has one.

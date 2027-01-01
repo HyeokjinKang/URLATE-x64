@@ -16,5 +16,9 @@
   "login_message": "Finish logging in on the page that just opened, and the game continues here.",
   "login_open_again": "Open the page again",
   "login_failed_title": "Could not log in",
-  "login_failed": "The server did not answer. Try again in a moment."
+  "login_failed": "The server did not answer. Try again in a moment.",
+  "editor_restore_title": "There is an unsaved pattern",
+  "editor_restore": "Do you want to continue editing {name}?",
+  "editor_restore_yes": "Continue",
+  "editor_restore_no": "Discard"
 }

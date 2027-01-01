@@ -5,7 +5,7 @@ use super::color::Color;
 use super::dwrite::SystemFonts;
 use ab_glyph_rasterizer::{Point, Rasterizer, point};
 use rustybuzz::ttf_parser::{GlyphId, OutlineBuilder};
-use rustybuzz::{Face, Feature, UnicodeBuffer, ttf_parser::Tag};
+use rustybuzz::{Face, Feature, UnicodeBuffer, Variation, ttf_parser::Tag};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -17,6 +17,8 @@ const SUBPIXEL_STEPS: f32 = 4.0;
 const LAYOUT_CACHE: usize = 4096;
 /// First font index that belongs to a system font.
 const SYSTEM_FONT: usize = 1000;
+/// Samples per pixel along each axis for widened letters
+const WIDE_SAMPLES: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Family {
@@ -54,11 +56,23 @@ pub struct Style {
     pub spacing: f32,
     /// Digits of equal width
     pub tabular: bool,
+    /// Px added around the letters, for an outline
+    pub grow: f32,
 }
 
 impl Style {
     pub const fn new(family: Family, weight: u16, size: f32, color: Color) -> Self {
-        Self { family, weight, size, color, align: Align::Left, baseline: Baseline::Line, spacing: 0.0, tabular: false }
+        Self {
+            family,
+            weight,
+            size,
+            color,
+            align: Align::Left,
+            baseline: Baseline::Line,
+            spacing: 0.0,
+            tabular: false,
+            grow: 0.0,
+        }
     }
 
     /// Distance from `y` to the baseline for a font size of 1
@@ -108,6 +122,10 @@ impl Style {
     pub const fn tabular(self) -> Self {
         Self { tabular: true, ..self }
     }
+
+    pub const fn grow(self, grow: f32) -> Self {
+        Self { grow, ..self }
+    }
 }
 
 /* ---- Bundled fonts --------------------------------------------------------- */
@@ -118,14 +136,10 @@ macro_rules! font {
     };
 }
 
-const MONTSERRAT: [(u16, &[u8]); 6] = [
-    (300, font!("Montserrat-Light")),
-    (400, font!("Montserrat-Regular")),
-    (500, font!("Montserrat-Medium")),
-    (600, font!("Montserrat-SemiBold")),
-    (700, font!("Montserrat-Bold")),
-    (800, font!("Montserrat-ExtraBold")),
-];
+/// Variable fonts, and the weights that are taken from them
+const MONTSERRAT: &[u8] = font!("Montserrat");
+const JAPANESE: &[u8] = font!("Japanese");
+const WEIGHTS: [u16; 9] = [100, 200, 300, 400, 500, 600, 700, 800, 900];
 const METROPOLIS: [(u16, &[u8]); 7] = [
     (200, font!("Metropolis-ExtraLight")),
     (300, font!("Metropolis-Light")),
@@ -143,6 +157,10 @@ const PRETENDARD: [(u16, &[u8]); 6] = [
     (700, font!("Hangul-Bold")),
     (800, font!("Hangul-ExtraBold")),
 ];
+
+/// Groups of the bundled fonts. The first two are the families of a style.
+const GROUP_HANGUL: u8 = 2;
+const GROUP_JAPANESE: u8 = 3;
 
 struct Bundled {
     group: u8,
@@ -261,6 +279,45 @@ impl Outline {
         raster.for_each_pixel(|i, coverage| pixels[i] = (coverage.clamp(0.0, 1.0) * 255.0).round() as u8);
         Some(Bitmap { left, top, width: width as u32, height: height as u32, pixels })
     }
+
+    /// The same with `grow` px added around the shape.
+    fn rasterize_wide(&self, size: f32, shift: f32, grow: f32) -> Option<Bitmap> {
+        let samples = WIDE_SAMPLES as f32;
+        let fine = self.rasterize(size * samples, shift * samples)?;
+        let reach = grow * samples;
+        let near = reach.ceil() as i32;
+        let round: Vec<(i32, i32)> = (-near..=near)
+            .flat_map(|dy| (-near..=near).map(move |dx| (dx, dy)))
+            .filter(|(dx, dy)| (*dx as f32).hypot(*dy as f32) <= reach)
+            .collect();
+        let left = ((fine.left - reach) / samples).floor();
+        let top = ((fine.top - reach) / samples).floor();
+        let width = ((fine.left + fine.width as f32 + reach) / samples - left).ceil() as usize;
+        let height = ((fine.top + fine.height as f32 + reach) / samples - top).ceil() as usize;
+        let (x0, y0) = ((fine.left - left * samples) as i32, (fine.top - top * samples) as i32);
+
+        let (fine_width, fine_height) = (width * WIDE_SAMPLES, height * WIDE_SAMPLES);
+        let mut grown = vec![0u8; fine_width * fine_height];
+        for (i, level) in fine.pixels.iter().enumerate().filter(|(_, level)| **level > 0) {
+            let (x, y) = (x0 + (i as u32 % fine.width) as i32, y0 + (i as u32 / fine.width) as i32);
+            for (dx, dy) in &round {
+                let (x, y) = (x + dx, y + dy);
+                if x >= 0 && y >= 0 && (x as usize) < fine_width && (y as usize) < fine_height {
+                    let pixel = &mut grown[y as usize * fine_width + x as usize];
+                    *pixel = (*pixel).max(*level);
+                }
+            }
+        }
+        let pixels = (0..width * height)
+            .map(|i| {
+                let (x, y) = (i % width * WIDE_SAMPLES, i / width * WIDE_SAMPLES);
+                let rows = (y..y + WIDE_SAMPLES).map(|y| &grown[y * fine_width + x..][..WIDE_SAMPLES]);
+                let sum: usize = rows.flatten().map(|level| usize::from(*level)).sum();
+                (sum / (WIDE_SAMPLES * WIDE_SAMPLES)) as u8
+            })
+            .collect();
+        Some(Bitmap { left, top, width: width as u32, height: height as u32, pixels })
+    }
 }
 
 struct Bitmap {
@@ -312,6 +369,8 @@ struct GlyphKey {
     /// Size in eighths of a pixel
     size: u32,
     shift: u8,
+    /// Extra width in eighths of a pixel
+    grow: u8,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -347,10 +406,17 @@ pub struct Fonts {
 impl Fonts {
     pub fn new() -> Self {
         let mut bundled = Vec::new();
-        for (group, set) in [&MONTSERRAT[..], &METROPOLIS[..], &PRETENDARD[..]].into_iter().enumerate() {
+        for (group, data) in [(Family::Montserrat as u8, MONTSERRAT), (GROUP_JAPANESE, JAPANESE)] {
+            for weight in WEIGHTS {
+                let mut face = Face::from_slice(data, 0).expect("bundled fonts are valid");
+                face.set_variations(&[Variation { tag: Tag::from_bytes(b"wght"), value: f32::from(weight) }]);
+                bundled.push(Bundled { group, weight, face });
+            }
+        }
+        for (group, set) in [(Family::Metropolis as u8, &METROPOLIS[..]), (GROUP_HANGUL, &PRETENDARD[..])] {
             for (weight, data) in set {
                 let face = Face::from_slice(data, 0).expect("bundled fonts are valid");
-                bundled.push(Bundled { group: group as u8, weight: *weight, face });
+                bundled.push(Bundled { group, weight: *weight, face });
             }
         }
         Self {
@@ -427,10 +493,12 @@ impl Fonts {
 
     fn shape(&mut self, text: &str, style: &Style) -> Line {
         let primary = self.bundled_font(style.family as u8, style.weight);
-        let hangul = self.bundled_font(2, style.weight);
+        let japanese = self.bundled_font(GROUP_JAPANESE, style.weight);
+        let hangul = self.bundled_font(GROUP_HANGUL, style.weight);
         let mut runs: Vec<(Option<usize>, String)> = Vec::new();
         for ch in text.chars() {
-            let font = [primary, hangul].into_iter().find(|i| self.bundled[*i].face.glyph_index(ch).is_some());
+            let font =
+                [primary, japanese, hangul].into_iter().find(|i| self.bundled[*i].face.glyph_index(ch).is_some());
             match runs.last_mut() {
                 Some((last, run)) if *last == font => run.push(ch),
                 _ => runs.push((font, ch.to_string())),
@@ -577,7 +645,11 @@ impl Fonts {
             return *slot;
         }
         let outline = self.outline(key.font, key.glyph);
-        let bitmap = outline.rasterize(key.size as f32 / 8.0, f32::from(key.shift) / SUBPIXEL_STEPS);
+        let (size, shift) = (key.size as f32 / 8.0, f32::from(key.shift) / SUBPIXEL_STEPS);
+        let bitmap = match key.grow {
+            0 => outline.rasterize(size, shift),
+            grow => outline.rasterize_wide(size, shift, f32::from(grow) / 8.0),
+        };
         let slot = match bitmap {
             None => None,
             Some(bitmap) => {
@@ -663,6 +735,7 @@ impl Fonts {
                 .clamp(1.0, MAX_GLYPH_SIZE);
         let raster_key = (raster * 8.0).round() as u32;
         let unit = style.size / (raster_key as f32 / 8.0);
+        let grow = (style.grow / unit * 8.0).round().clamp(0.0, 255.0) as u8;
         let atlas = self.atlas_size as f32;
 
         let mut quads = Vec::with_capacity(line.glyphs.len());
@@ -677,7 +750,7 @@ impl Fonts {
                 gx = whole - transform.e;
                 gy = (gy + transform.f).round() - transform.f;
             }
-            let key = GlyphKey { font: placed.font, glyph: placed.glyph, size: raster_key, shift };
+            let key = GlyphKey { font: placed.font, glyph: placed.glyph, size: raster_key, shift, grow };
             let Some(slot) = self.slot(key) else { continue };
             let (x0, y0) = (gx + slot.left * unit, gy + slot.top * unit);
             quads.push((

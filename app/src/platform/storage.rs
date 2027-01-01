@@ -42,7 +42,7 @@ impl Storage {
 
     pub fn save<T: Serialize>(&self, name: &str, value: &T) {
         if let Ok(bytes) = serde_json::to_vec_pretty(value) {
-            let _ = replace(&self.root.join(name), &bytes);
+            let _ = write_whole(&self.root.join(name), &bytes);
         }
     }
 
@@ -55,7 +55,7 @@ impl Storage {
     /// Encrypted for the Windows account of the player.
     pub fn save_secret(&self, name: &str, secret: &str) {
         if let Some(bytes) = protect(secret.as_bytes()) {
-            let _ = replace(&self.root.join(name), &bytes);
+            let _ = write_whole(&self.root.join(name), &bytes);
         }
     }
 
@@ -86,7 +86,7 @@ impl Storage {
 
     pub fn keep(&self, url: &str, bytes: &[u8], tag: Option<&str>) {
         let path = self.cached_path(url);
-        if replace(&path, bytes).is_ok() {
+        if write_whole(&path, bytes).is_ok() {
             let _ = match tag {
                 Some(tag) => fs::write(path.with_extension("tag"), tag),
                 None => fs::remove_file(path.with_extension("tag")),
@@ -124,7 +124,7 @@ impl Storage {
 }
 
 /// Write beside the file and swap it in, so that a crash leaves the old one.
-fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let number = std::thread::current().id();
     let part = path.with_extension(format!("{number:?}.part").replace(['(', ')'], ""));
     fs::write(&part, bytes)?;

@@ -1,9 +1,10 @@
 //! Auto play: moves the cursor between notes around the bullets. Mirrors public/modules/autoplay.js.
 
 use crate::motion::{Point, bullet_pos};
-use crate::pattern::Timing;
-use crate::play::{Key, Moment, Play};
-use crate::rules::ease_out_cubic;
+use crate::pattern::{Pattern, Timing, lower_bound, upper_bound};
+use crate::play::{BULLET_LIFE_BEATS, Key, Moment, Play};
+use crate::rules::{ease_out_cubic, hold_tick_count};
+use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
 const SAMPLE_MS: f64 = 8.0;
@@ -20,6 +21,26 @@ const WAYPOINT_ANGLES: usize = 8;
 /// Hit radii in x units.
 const BULLET_RADIUS: f64 = 200.0 / 80.0;
 const NOTE_RADIUS: f64 = 200.0 / 40.0;
+
+/// What the planner sees of the chart.
+struct Scene<'a> {
+    pattern: &'a Pattern,
+    timing: &'a Timing,
+    rate: f64,
+    cursor: Point,
+    is_gone: &'a dyn Fn(usize) -> bool,
+}
+
+impl Scene<'_> {
+    fn bullets_at(&self, beats: f64) -> Vec<Point> {
+        let bullets = &self.pattern.bullets;
+        let start = lower_bound(bullets, beats - BULLET_LIFE_BEATS);
+        (start..upper_bound(bullets, beats))
+            .filter(|i| !(self.is_gone)(*i))
+            .map(|i| bullet_pos(&bullets[i], beats, self.timing))
+            .collect()
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 struct Target {
@@ -103,14 +124,14 @@ impl Planner {
         self.distance_sq(point, note) <= (NOTE_RADIUS * 0.9).powi(2)
     }
 
-    fn next(&mut self, play: &Play, beats: f64, target: Option<Target>, due: bool) -> Point {
-        let now = play.timing().ms_at(beats);
-        let cursor = play.cursor;
+    fn next(&mut self, scene: &Scene, beats: f64, target: Option<Target>, due: bool) -> Point {
+        let now = scene.timing.ms_at(beats);
+        let cursor = scene.cursor;
         let moved = self.last.is_none_or(|last| self.distance_sq(last, cursor) > 0.01);
         let index = target.map(|t| t.index);
         let stale = self.plan.as_ref().is_none_or(|p| p.target != index || now >= p.check_at);
         if stale || moved {
-            self.plan = Some(self.make_plan(play, now, cursor, target));
+            self.plan = Some(self.make_plan(scene, now, cursor, target));
         }
 
         let mut point = self.plan.as_ref().map_or(cursor, |p| p.route.at(now));
@@ -120,16 +141,15 @@ impl Planner {
         {
             point = at;
         }
-        point = self.escape(point, &bullets_at(play, beats), anchor);
+        point = self.escape(point, &scene.bullets_at(beats), anchor);
         self.last = Some(point);
         point
     }
 
     /* ---- Planning ---------------------------------------------------------- */
 
-    fn make_plan(&self, play: &Play, now: f64, start: Point, target: Option<Target>) -> Plan {
-        let rate = play.options.rate;
-        let timing: &Timing = play.timing();
+    fn make_plan(&self, scene: &Scene, now: f64, start: Point, target: Option<Target>) -> Plan {
+        let Scene { rate, timing, .. } = *scene;
         let goal = target.map_or(start, |t| t.at);
         let end = target.map_or(now + HORIZON_MS * rate, |t| timing.ms_at(t.beat).max(now));
         let horizon = end.min(now + HORIZON_MS * rate);
@@ -153,7 +173,7 @@ impl Planner {
         let bullets: Vec<Vec<Point>> = times
             .iter()
             .map(|t| {
-                let mut list = bullets_at(play, timing.beat_at(*t));
+                let mut list = scene.bullets_at(timing.beat_at(*t));
                 list.retain(near);
                 list
             })
@@ -316,10 +336,6 @@ fn is_better(a: &Candidate, b: &Candidate) -> bool {
     }
 }
 
-fn bullets_at(play: &Play, beats: f64) -> Vec<Point> {
-    play.live_bullets(beats).map(|i| bullet_pos(&play.pattern().bullets[i], beats, play.timing())).collect()
-}
-
 /* ---- Driver ------------------------------------------------------------- */
 
 pub struct AutoPlay {
@@ -366,7 +382,14 @@ impl AutoPlay {
         };
         let mut target = target_at(play);
         let due = target.is_some_and(|t| is_due(play, t.beat));
-        let position = self.planner.next(play, screen_beats, target, due);
+        let scene = Scene {
+            pattern: play.pattern(),
+            timing: play.timing(),
+            rate: play.options.rate,
+            cursor: play.cursor,
+            is_gone: &|i| play.is_bullet_gone(i),
+        };
+        let position = self.planner.next(&scene, screen_beats, target, due);
         play.move_cursor(position, now.wall_ms);
 
         while let Some(note) = target {
@@ -380,5 +403,121 @@ impl AutoPlay {
             play.auto_press(note.index, beats, now);
             target = target_at(play);
         }
+    }
+}
+
+/* ---- Editor preview ------------------------------------------------------ */
+
+const PREVIEW_JUMP_MS: f64 = 250.0;
+
+/// Notes the preview touched since the last step, as indexes.
+#[derive(Debug, Default, PartialEq)]
+pub struct PreviewStep {
+    pub hits: Vec<usize>,
+    pub ticks: Vec<usize>,
+    pub releases: Vec<usize>,
+}
+
+/// Plays the chart being edited without judging it.
+pub struct PreviewAutoPlay {
+    planner: Planner,
+    cursor: Option<Point>,
+    next: usize,
+    last_ms: f64,
+    /// Next tick of each hold being pressed.
+    holds: BTreeMap<usize, i32>,
+}
+
+impl Default for PreviewAutoPlay {
+    fn default() -> Self {
+        Self {
+            planner: Planner { plan: None, last: None, aspect: 9.0 / 16.0 },
+            cursor: None,
+            next: 0,
+            last_ms: 0.0,
+            holds: BTreeMap::new(),
+        }
+    }
+}
+
+impl PreviewAutoPlay {
+    pub fn set_aspect(&mut self, aspect: f64) {
+        if self.planner.aspect != aspect {
+            self.planner.aspect = aspect;
+            self.planner.plan = None;
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.planner.plan = None;
+        self.planner.last = None;
+        self.cursor = None;
+        self.holds.clear();
+    }
+
+    pub fn cursor(&self) -> Option<Point> {
+        self.cursor
+    }
+
+    pub fn step(
+        &mut self,
+        pattern: &Pattern,
+        timing: &Timing,
+        beats: f64,
+        rate: f64,
+        is_gone: &dyn Fn(usize) -> bool,
+    ) -> PreviewStep {
+        let notes = &pattern.notes;
+        let target = upper_bound(notes, beats);
+        let ms = timing.ms_at(beats);
+        let mut step = PreviewStep::default();
+        let is_jump = ms < self.last_ms || ms - self.last_ms > PREVIEW_JUMP_MS * rate || target < self.next;
+        let cursor = match self.cursor.filter(|_| !is_jump) {
+            Some(cursor) => {
+                self.advance(pattern, target, beats, &mut step);
+                cursor
+            }
+            None => {
+                self.reset();
+                target.checked_sub(1).map_or(Point::default(), |i| Point::new(notes[i].x, notes[i].y))
+            }
+        };
+        self.next = target;
+        self.last_ms = ms;
+
+        let scene = Scene { pattern, timing, rate, cursor, is_gone };
+        let goal =
+            notes.get(target).map(|note| Target { index: target, at: Point::new(note.x, note.y), beat: note.beat });
+        self.cursor = Some(self.planner.next(&scene, beats, goal, false));
+        step
+    }
+
+    fn advance(&mut self, pattern: &Pattern, target: usize, beats: f64, step: &mut PreviewStep) {
+        let notes = &pattern.notes;
+        for (i, note) in notes.iter().enumerate().take(target).skip(self.next) {
+            step.hits.push(i);
+            if note.is_hold() {
+                self.holds.insert(i, 1);
+            }
+        }
+        if !step.hits.is_empty() {
+            self.planner.plan = None;
+        }
+        self.holds.retain(|i, tick| {
+            let Some(note) = notes.get(*i).filter(|note| note.is_hold()) else { return false };
+            let last = hold_tick_count(note.duration) - 1;
+            let before = *tick;
+            while *tick < last && note.beat + f64::from(*tick) <= beats {
+                *tick += 1;
+            }
+            if *tick > before {
+                step.ticks.push(*i);
+            }
+            let is_over = note.beat + note.duration <= beats;
+            if is_over {
+                step.releases.push(*i);
+            }
+            !is_over
+        });
     }
 }
