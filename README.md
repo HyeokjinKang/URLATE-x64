@@ -73,7 +73,7 @@ A release without the installer of its own version, such as after step 1 was for
 ```powershell
 cargo test --workspace --target x86_64-pc-windows-msvc
 ./tests/smoke.ps1 -Exe target/x86_64-pc-windows-msvc/release/urlate.exe
-./tests/install.ps1 -Setup target/installer/URLATE-v0.1.0-windows-x64-setup.exe
+./tests/install.ps1 -Setup target/installer/URLATE-v0.2.0-windows-x64-setup.exe
 ```
 
 `smoke.ps1` plays one song by script and starts another with the real mouse and keyboard, and leaves screenshots in `smoke`. `-SkipSong` leaves out the first, which takes two minutes.
