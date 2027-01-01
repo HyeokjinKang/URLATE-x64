@@ -33,10 +33,35 @@ struct Pixel {
   nointerpolation float4 color0 : COLORA;
   nointerpolation float4 color1 : COLORB;
   nointerpolation uint4 mode : MODE;
+  nointerpolation float4 contrast : CONTRAST;
 };
 
 static const float PI = 3.14159265;
 static const float2 TIP = float2(0.80901699, -0.58778525);
+
+/* ---- Text contrast ------------------------------------------------------- */
+
+float3 toLinear(float3 c) {
+  return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+float fromLinear(float c) {
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055;
+}
+
+// Brightness of the text in the eight steps of Chrome, its opposite, and both in linear light
+float4 textContrast(float3 ink) {
+  float light = fromLinear(dot(toLinear(saturate(ink)), float3(0.2126, 0.7152, 0.0722)));
+  uint level = (uint)round(light * 255) >> 5;
+  float source = ((level << 5) | (level << 2) | (level >> 1)) / 255.0;
+  return float4(source, 1 - source, toLinear(float3(source, 1 - source, 0)).xy);
+}
+
+// Correction of letter coverage that Chrome makes for the brightness
+float textCoverage(float raw, float4 contrast) {
+  float a = raw + (1 - raw) * contrast.w * raw;
+  return saturate((fromLinear(lerp(contrast.w, contrast.z, a)) - contrast.y) / (contrast.x - contrast.y));
+}
 
 Pixel vs(uint vertex : SV_VertexID, Instance i) {
   float2 corner = float2(vertex & 1, vertex >> 1);
@@ -53,6 +78,7 @@ Pixel vs(uint vertex : SV_VertexID, Instance i) {
   o.color0 = i.color0;
   o.color1 = i.color1;
   o.mode = i.mode;
+  o.contrast = i.mode.x == 6 ? textContrast(i.mode.y == 0 ? i.color0.rgb : 0.5) : 0;
   return o;
 }
 
@@ -164,27 +190,6 @@ float3 rotateHue(float3 color, float angle) {
   return max(gray + c * (color - gray) + s * turned, 0);
 }
 
-/* ---- Text contrast ---- */
-
-float3 toLinear(float3 c) {
-  return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
-}
-
-float3 fromLinear(float3 c) {
-  return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055;
-}
-
-// Chrome's correction of letter coverage by the brightness of the text
-float textCoverage(float raw, float3 ink) {
-  float light = fromLinear(dot(toLinear(saturate(ink)), float3(0.2126, 0.7152, 0.0722)).xxx).x;
-  uint level = (uint)round(light * 255) >> 5;
-  float source = ((level << 5) | (level << 2) | (level >> 1)) / 255.0;
-  float target = 1 - source;
-  float2 lights = toLinear(float3(source, target, 0)).xy;
-  float a = raw + (1 - raw) * lights.y * raw;
-  return saturate((fromLinear(lerp(lights.y, lights.x, a).xxx).x - target) / (source - target));
-}
-
 float4 paint(Pixel i) {
   float t = 0;
   uint kind = i.mode.y;
@@ -236,11 +241,17 @@ float4 ps(Pixel i) : SV_Target {
     return float4(lerp(sum / total, i.color0.rgb, i.color0.a), 1) * coverage;
   }
 
-  color = paint(i);
   if (shape == 6) {
     float2 uv = lerp(i.p1.xy, i.p1.zw, (p - i.p0.xy) / (i.p0.zw - i.p0.xy));
-    coverage = textCoverage(glyphs.SampleLevel(smooth, uv, 0).r, i.mode.y == 0 ? i.color0.rgb : 0.5);
-  } else if (shape == 0) {
+    float raw = glyphs.SampleLevel(smooth, uv, 0).r;
+    if (raw <= 0) return 0;
+    color = paint(i);
+    float alpha = color.a * textCoverage(raw, i.contrast) * i.origin.z;
+    return float4(color.rgb * alpha, i.mode.w ? 0 : alpha);
+  }
+
+  color = paint(i);
+  if (shape == 0) {
     coverage = fill(boxDistance(p - i.p0.xy, i.p0.zw, i.p1.x), scale);
   } else if (shape == 1) {
     coverage = stroke(boxDistance(p - i.p0.xy, i.p0.zw, i.p1.x), i.p1.y, scale);
