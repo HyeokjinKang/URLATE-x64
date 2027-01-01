@@ -915,6 +915,7 @@ dependencies = [
  "image",
  "resvg",
  "rustybuzz",
+ "semver",
  "serde",
  "serde_json",
  "sha2",

@@ -33,7 +33,7 @@ impl Args {
                 "--data" => parsed.data = args.next().map(PathBuf::from),
                 "--script" => parsed.script = args.next().map(PathBuf::from),
                 "--lang" => parsed.language = args.next().and_then(|code| Language::from_code(&code)),
-                "--site" | "--api" | "--cdn" | "--game" | "--mirai" | "--origin" => {
+                "--site" | "--api" | "--cdn" | "--game" | "--mirai" | "--releases" | "--origin" => {
                     let Some(value) = args.next() else { break };
                     let slot = match name.as_str() {
                         "--site" => &mut addresses.site,
@@ -41,6 +41,7 @@ impl Args {
                         "--cdn" => &mut addresses.cdn,
                         "--game" => &mut addresses.game,
                         "--mirai" => &mut addresses.mirai,
+                        "--releases" => &mut addresses.releases,
                         _ => &mut addresses.origin,
                     };
                     *slot = value.trim_end_matches('/').to_owned();

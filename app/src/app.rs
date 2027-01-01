@@ -28,6 +28,7 @@ use crate::ui::pointer::Ui;
 use crate::ui::popup::Popup;
 use crate::ui::toast::Toasts;
 use crate::ui::volume::VolumePill;
+use crate::updates::Updates;
 use std::path::PathBuf;
 use std::time::Duration;
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
@@ -105,6 +106,7 @@ pub struct Game {
     pub client: Client,
     pub account: Account,
     pub online: Online,
+    pub updates: Updates,
     pub library: Library,
     pub settings: Settings,
     pub device: settings::Device,
@@ -377,6 +379,7 @@ impl App {
             music: Music::default(),
             ui: Ui::default(),
             lang: Lang::new(language),
+            updates: Updates::search(&client),
             client,
             account: Account::default(),
             online: Online::default(),

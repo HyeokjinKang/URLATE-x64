@@ -36,11 +36,12 @@ Write-Host "$($version.ProductName) $($version.ProductVersion), x86-64, $($bytes
 
 # ---- Helpers -----------------------------------------------------------------
 
+# Without the notice about a newer version, which lies over the menu
 function Start-Game([string] $Script, [string] $Song, [bool] $IsAuto) {
     New-Item -ItemType Directory -Force $Data | Out-Null
     @{ songName = $Song; autoPlay = $IsAuto } | ConvertTo-Json | Set-Content (Join-Path $Data "select.json")
     @{ hasSeenTutorial = $true } | ConvertTo-Json | Set-Content (Join-Path $Data "device.json")
-    $options = "--warp", "--window", "1280x720", "--lang", "ko", "--data", "`"$Data`"", "--script", "`"$Scripts\$Script.txt`""
+    $options = "--warp", "--window", "1280x720", "--lang", "ko", "--data", "`"$Data`"", "--releases", "none", "--script", "`"$Scripts\$Script.txt`""
     $log = Join-Path $Out $Script
     Start-Process $Exe $options -PassThru -WorkingDirectory $Out -RedirectStandardOutput "$log.log" -RedirectStandardError "$log.err"
 }
