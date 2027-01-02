@@ -7,9 +7,9 @@ use crate::keys;
 use crate::net::api::Track;
 use crate::platform::files::{Picked, Picking};
 use crate::ui::dialog::Question;
-use crate::ui::heading;
 use crate::ui::scroll::{Look, Scroll};
 use crate::ui::toast::Kind as ToastKind;
+use crate::ui::{heading, keycap};
 use std::fs;
 use std::path::PathBuf;
 use urlate_core::editor::{Document, PATTERN_VERSION};
@@ -131,17 +131,21 @@ impl Start {
         Some(Box::new(editor))
     }
 
-    fn draw_back(game: &mut Game, label: &str, x: f32, y: f32) -> bool {
+    fn draw_back(game: &mut Game, label: &str, key: Option<&str>, x: f32, y: f32) -> bool {
         let vh = game.u.vh(1.0);
         game.icon("nav-arrow-left", x + vh, y, vh * 2.0, BLACK);
-        let width = game.say(label, x + vh * 2.0, y, &heading(400, vh * 1.8, BLACK));
+        let mut width = game.say(label, x + vh * 2.0, y, &heading(400, vh * 1.8, BLACK));
+        if let Some(key) = key {
+            width += game.u.vw(0.6);
+            width += keycap::key(game, key, x + vh * 2.0 + width, y, keycap::Look::gray(vh * 1.1));
+        }
         game.ui.is_clicked(Rect::new(x - vh, y - vh * 2.0, width + vh * 4.0, vh * 4.0))
     }
 
     fn draw_choice(&mut self, game: &mut Game) -> Option<Go> {
         let (vw, vh, px) = (game.u.vw(1.0), game.u.vh(1.0), game.u.px(1.0).max(1.0));
         let (cx, cy) = (game.w / 2.0, game.h / 2.0);
-        let is_left = Self::draw_back(game, "goto_game", vw * 3.0, vh * 5.6);
+        let is_left = Self::draw_back(game, "goto_game", None, vw * 3.0, vh * 5.6);
         let mut clicked = None;
         for (i, (icon, name)) in [("design-pencil", "New"), ("arrow-down-right-circle", "Load")].into_iter().enumerate()
         {
@@ -228,7 +232,7 @@ impl Start {
         }
         game.library.tracks = tracks;
 
-        if Self::draw_back(game, "cancel", vw * 3.0, vh * 5.6) || game.ui.is_key(keys::ESCAPE) {
+        if Self::draw_back(game, "cancel", Some("ESC"), vw * 3.0, vh * 5.6) || game.ui.is_key(keys::ESCAPE) {
             self.is_choosing = false;
         }
         None

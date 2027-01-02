@@ -19,7 +19,7 @@ use crate::platform::{clipboard, clock};
 use crate::screens::intro::IntroScreen;
 use crate::script::{Command, Script};
 use crate::settings::{self, Settings};
-use crate::sounds::Sounds;
+use crate::sounds::{Cue, Sounds};
 use crate::ui::achievements::Achievements;
 use crate::ui::art::Art;
 use crate::ui::dialog::Dialog;
@@ -27,8 +27,10 @@ use crate::ui::pictures::Pictures;
 use crate::ui::pointer::Ui;
 use crate::ui::popup::Popup;
 use crate::ui::toast::Toasts;
+use crate::ui::tooltip::Tooltip;
 use crate::ui::volume::VolumePill;
 use crate::updates::Updates;
+use std::hash::Hash;
 use std::path::PathBuf;
 use std::time::Duration;
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
@@ -116,10 +118,13 @@ pub struct Game {
     pub popup: Popup,
     pub dialog: Dialog,
     pub volume: VolumePill,
+    tooltip: Tooltip,
     pub capture: Capture,
     pub pointer: Pointer,
     pub fps: u32,
     pub is_quitting: bool,
+    /// Windows is set to show no animations
+    pub is_still: bool,
     save_at: Option<f64>,
     remote: Remote,
 }
@@ -226,6 +231,13 @@ impl Game {
         self.canvas.image_with(&icon, rect, [0.0, 0.0, 1.0, 1.0], 0.0, ink);
     }
 
+    /// Draw what follows smaller while `rect` is pressed, until the canvas is restored.
+    pub fn press(&mut self, key: impl Hash, rect: Rect, depth: f32) {
+        let scale = self.ui.press(key, rect, depth);
+        self.canvas.save();
+        self.canvas.scale_about(rect.cx(), rect.cy(), scale);
+    }
+
     /* ---- Account ----------------------------------------------------------------- */
 
     /// Take in what arrived since the last frame.
@@ -298,7 +310,11 @@ impl Game {
             self.settings.sound.volume.master = volume;
             self.apply_volume();
             self.save_soon();
+            if self.volume.has_sound {
+                self.ui.play(Cue::Move);
+            }
         }
+        self.tooltip.draw(&mut self.canvas, &mut self.fonts, &mut self.ui, self.u);
         Achievements::draw(self);
         self.toasts.draw(&mut self.canvas, &mut self.fonts, &mut self.ui, size);
     }
@@ -398,6 +414,8 @@ impl App {
             popup: Popup::default(),
             dialog: Dialog::default(),
             volume: VolumePill::default(),
+            tooltip: Tooltip::default(),
+            is_still: !crate::platform::has_animations(),
             capture: Capture::None,
             pointer: Pointer::Arrow,
             fps: 0,
@@ -558,6 +576,7 @@ impl App {
         game.ui.is_blocked = game.popup.is_open() || game.dialog.is_open();
         game.pointer = Pointer::Arrow;
         game.capture = Capture::None;
+        game.volume.has_sound = false;
         let next = self.screen.frame(game);
         game.draw_overlays();
         if game.pointer == Pointer::Arrow && game.ui.wants_hand() {
@@ -569,6 +588,9 @@ impl App {
         game.remote.set_capture(game.capture);
         game.remote.set_pointer(game.pointer);
         game.ui.end();
+        for cue in game.ui.take_cues() {
+            game.sounds.play(&mut game.audio, cue, game.now);
+        }
         game.remote.set_caret(game.ui.fields.caret.map(|(x, y)| (self.area.x + x * scale, self.area.y + y * scale)));
         if game.save_at.is_some_and(|at| game.now >= at) {
             game.save();

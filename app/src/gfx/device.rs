@@ -149,6 +149,8 @@ impl Pipeline {
             (s!("COLORA"), DXGI_FORMAT_R32G32B32A32_FLOAT),
             (s!("COLORB"), DXGI_FORMAT_R32G32B32A32_FLOAT),
             (s!("MODE"), DXGI_FORMAT_R32G32B32A32_UINT),
+            (s!("MASK"), DXGI_FORMAT_R32G32B32A32_FLOAT),
+            (s!("TILT"), DXGI_FORMAT_R32G32B32A32_FLOAT),
         ];
         let elements = names.map(|(name, format)| D3D11_INPUT_ELEMENT_DESC {
             SemanticName: name,

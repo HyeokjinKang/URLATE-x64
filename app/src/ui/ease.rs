@@ -10,6 +10,9 @@ pub const EASE_IN_OUT: Ease = Ease(0.42, 0.0, 0.58, 1.0);
 /// Fast start and long tail, used by the overlays
 pub const SWIFT: Ease = Ease(0.22, 1.0, 0.36, 1.0);
 
+/// Overshoots a little
+pub const POP: Ease = Ease(0.34, 1.56, 0.64, 1.0);
+
 fn curve(a: f32, b: f32, t: f32) -> f32 {
     let u = 1.0 - t;
     3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t

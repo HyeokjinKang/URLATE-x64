@@ -5,8 +5,8 @@ use std::sync::Arc;
 use urlate_core::autoplay::AutoPlay;
 use urlate_core::motion::{Point, bullet_angle, bullet_pos, note_progress};
 use urlate_core::pattern::{Pattern, Timing, pattern_hash};
-use urlate_core::play::{Moment, Options, Play};
-use urlate_core::rules::{js_round, judge_press, judge_release, judge_wheel, to_fixed, to_precision};
+use urlate_core::play::{Key, Moment, Options, Play};
+use urlate_core::rules::{Judge, js_round, judge_press, judge_release, judge_wheel, to_fixed, to_precision};
 use urlate_core::sweep::{BulletSpan, CursorSweep, first_hit};
 
 const CHART: &str = include_str!("fixtures/chart.json");
@@ -153,4 +153,22 @@ fn auto_play_route() {
         }
         play.frame(now, true);
     }
+}
+
+#[test]
+fn hit_timings() {
+    let pattern = Arc::new(Pattern::parse(CHART).unwrap());
+    let options = Options { rate: 2.0, sound_offset: 30.0, ..Options::default() };
+    let mut play = Play::new(&pattern, options, 1);
+    play.set_screen(1920.0, 1080.0);
+    let i = pattern.notes.iter().position(|note| !note.is_wheel() && !note.is_hold()).unwrap();
+    let note = &pattern.notes[i];
+    play.move_cursor(Point::new(note.x, note.y), 0.0);
+    let due = play.timing().ms_at(note.beat) + pattern.information.offset + 30.0;
+    let now = Moment { wall_ms: 0.0, song_ms: due - 40.0 };
+    play.press(Key::Keyboard(90), "z", now, true);
+    let [hit] = play.timings[..] else { panic!("{:?}", play.timings) };
+    assert!((hit.ms - now.song_ms).abs() < 1e-3);
+    assert!((hit.delta_ms + 20.0).abs() < 1e-3);
+    assert_eq!(hit.judge, Judge::Perfect);
 }

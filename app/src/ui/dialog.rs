@@ -1,11 +1,12 @@
 //! Question in the middle of the screen.
 
 use super::ease::{EASE, SWIFT};
-use super::pointer::{Ui, id};
+use super::pointer::{PRESSED, Ui, id};
 use super::text;
 use crate::app::Units;
 use crate::gfx::{Canvas, Color, Fonts, Rect, WHITE};
 use crate::keys;
+use crate::sounds::Cue;
 use std::hash::Hash;
 
 const INK: Color = Color::rgb(0x333333);
@@ -29,6 +30,8 @@ pub struct Question {
     pub is_required: bool,
     /// Share of the work that is done, for a bar above the buttons
     pub progress: Option<f32>,
+    /// The buttons are heard
+    pub has_sound: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,11 +203,20 @@ impl Dialog {
             let width = (inner - space * (count - 1.0)) / count;
             for (i, name) in question.buttons.iter().enumerate() {
                 let area = Rect::new(rect.x + pad + (width + space) * i as f32, y, width, button_height);
+                let key = ("dialog", open.key, i);
                 let hover = ui.is_hot(area);
-                let hover = ui.fade(("dialog", open.key, i), hover, 150.0, EASE);
+                let hover = ui.fade(key, hover, 150.0, EASE);
+                let depth = if question.has_sound { PRESSED } else { 1.0 };
+                let scale = ui.press(key, area, depth);
+                if question.has_sound {
+                    ui.touch(key, area);
+                }
+                canvas.save();
+                canvas.scale_about(area.cx(), area.cy(), scale);
                 let (paper, ink) = if i == 0 { (ACCENT, WHITE) } else { (FILL, INK) };
                 canvas.round_rect(area, button_height / 2.0, paper.mix(Color::rgb(0), 0.08 * hover));
                 fonts.draw(canvas, name, area.cx(), area.cy(), &label.color(ink));
+                canvas.restore();
                 if ui.is_clicked(area) {
                     button = Some(Some(i));
                 }
@@ -224,6 +236,9 @@ impl Dialog {
             if let Some(button) = button {
                 self.answer = Some((open.key, Answer { button, choice: question.chosen }));
                 open.closed_ms = Some(ui.now);
+                if question.has_sound && button.is_some() {
+                    ui.play(Cue::Select);
+                }
                 ui.swallow();
             }
         }

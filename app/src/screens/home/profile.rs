@@ -8,10 +8,12 @@ use crate::gfx::{BLACK, Color, Paint, Rect, Style, Texture, WHITE};
 use crate::music::Side;
 use crate::net::api::{DIFFICULTY_NAMES, Played, Profile as Person};
 use crate::numbers::with_commas;
+use crate::sounds::Cue;
 use crate::ui::backdrop::Look;
 use crate::ui::dialog::Question;
 use crate::ui::ease::{EASE, EASE_IN_OUT};
 use crate::ui::pictures::Picture;
+use crate::ui::pointer::PRESSED;
 use crate::ui::scroll::Scroll;
 use crate::ui::{heading, text};
 use serde_json::json;
@@ -129,9 +131,11 @@ impl Profile {
         let area = Rect::new(x, cy - u.vh(1.8), width, u.vh(3.6));
         let is_hot = self.is_mine && game.ui.is_hot(area);
         let hover = game.ui.fade("alias", is_hot, 300.0, EASE);
+        game.press("alias", area, if self.is_mine { PRESSED } else { 1.0 });
         write_shadow(game, &label, x, cy, &style, shade);
         game.write(&label, x, cy, &style.color(WHITE.alpha(1.0 - 0.3 * hover)));
-        if self.is_mine && game.ui.is_clicked(area) {
+        game.canvas.restore();
+        if self.is_mine && game.ui.is_picked("alias", area, Cue::Select) {
             self.offered = person.owned_alias.iter().copied().filter(|i| *i < names.len()).collect();
             let question = Question {
                 title: game.lang.get("alias_select").to_owned(),
@@ -224,12 +228,14 @@ impl Profile {
                 size.1,
             ));
             let is_hidden = name.contains(HIDDEN);
+            game.press(("banner", *index), rect, if self.is_mine { PRESSED } else { 1.0 });
             let radius = BANNER_RADIUS * u.px(1.0);
             let picture = Picture::Banner(name.replace(HIDDEN, ""));
             if let Some(image) = game.pictures.get(&game.client, &picture) {
                 game.canvas.image_cover(&image, rect, radius, WHITE);
             }
             if !self.is_mine {
+                game.canvas.restore();
                 continue;
             }
             let is_hot = game.ui.is_hot(rect);
@@ -240,7 +246,8 @@ impl Profile {
                 let icon = if is_hidden { "eye-closed" } else { "eye" };
                 game.icon(icon, rect.cx(), rect.cy(), u.vw(1.5), WHITE.alpha(hover));
             }
-            if game.ui.is_clicked(rect) {
+            game.canvas.restore();
+            if game.ui.is_picked(("banner", *index), rect, Cue::Select) {
                 flipped = Some(*index);
             }
         }
@@ -537,7 +544,7 @@ impl View for Profile {
         }
         if self.is_mine {
             let style = text(400, u.vh(1.6), WHITE.alpha(0.667 * shown)).right();
-            let right = game.w - u.vw(5.0 + 0.8 + 1.0) - u.vh(3.0 + 5.6);
+            let right = game.w - u.vw(6.0) - u.vh(3.5);
             game.say("profile_description", right, u.vh(7.5), &style);
         }
         page::close(game, true).then_some(Go::Back)

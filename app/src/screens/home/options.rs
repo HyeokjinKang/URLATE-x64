@@ -9,11 +9,14 @@ use crate::lang::Language;
 use crate::platform::display::{Screen, ScreenMode, Size};
 use crate::screens::play::Setup;
 use crate::settings::HIT_SOUNDS;
+use crate::sounds::Cue;
 use crate::ui::controls::{
-    At, DARK, INK, Kind, Range, button, button_width, chip, icon_button, range, select, select_rect, still_select,
-    toggle, wide_select_rect,
+    At, DARK, INK, Kind, Range, button, button_width, chip, icon_button, quiet_select, range, select, select_rect,
+    still_select, toggle, wide_select_rect,
 };
 use crate::ui::ease::EASE;
+use crate::ui::keycap::{self, say_with_shift};
+use crate::ui::pointer::PRESSED;
 use crate::ui::scroll::{Look, Scroll};
 use crate::ui::text;
 
@@ -102,7 +105,8 @@ impl Panel {
         let cy = self.y + u.vh(2.6 + 1.44);
         let width = game.say(title, x, cy, &text(700, u.vh(2.4), INK));
         if !note.is_empty() {
-            game.say(note, x + width + u.vw(1.0), cy + u.vh(0.28), &text(500, u.vh(1.6), GRAY));
+            let key = keycap::Look::gray(u.vh(1.1));
+            say_with_shift(game, note, x + width + u.vw(1.0), cy + u.vh(0.28), &text(500, u.vh(1.6), GRAY), key);
         }
         self.row_y = self.y + u.vh(2.6 + HEAD_VH);
         self.y += height + u.vh(2.4);
@@ -163,6 +167,7 @@ impl Options {
             let is_hot = game.ui.is_hot(area);
             let hover = game.ui.fade(("tab hover", i), is_hot && !is_selected, 200.0, EASE);
             let on = game.ui.fade(("tab", i), is_selected, 200.0, EASE);
+            game.press(("tab", i), area, if is_selected { 1.0 } else { PRESSED });
             let radius = 10.0 * u.px(1.0);
             if on > 0.0 {
                 game.canvas.shadow(area, radius, u.vh(1.0), Color::rgb(0x323232).alpha(0.25 * on));
@@ -175,7 +180,10 @@ impl Options {
             let width = game.write(&format!("0{}", i + 1), x, cy + u.vh(0.45), &text(700, u.vh(1.5), ink));
             let weight = if is_selected { 800 } else { 600 };
             game.say(name, x + width + u.vw(0.95), cy, &text(weight, u.vh(2.6), ink));
-            if game.ui.is_clicked(area) {
+            game.canvas.restore();
+            if is_selected {
+                game.ui.is_hot(area);
+            } else if game.ui.is_picked(("tab", i), area, Cue::Select) {
                 self.tab = i;
                 game.ui.stop_typing();
             }
@@ -289,7 +297,7 @@ impl Options {
         let at = At { right: at.right - game.u.vh(4.8) - u_gap(game), cy: at.cy };
         let names = texts(game, &HIT_SOUND_NAMES);
         let current = position(&HIT_SOUNDS, &game.settings.sound.hit_sound.as_str());
-        if let Some(i) = select(game, "hit sound", at, &names, current) {
+        if let Some(i) = quiet_select(game, "hit sound", at, &names, current) {
             game.settings.sound.hit_sound = HIT_SOUNDS[i].to_owned();
             self.preview = Some((game.now, 0));
         }

@@ -7,6 +7,7 @@ use crate::app::{Game, Pending};
 use crate::gfx::{BLACK, Color, Rect, WHITE};
 use crate::net::api::Ranked;
 use crate::numbers::with_commas;
+use crate::sounds::Cue;
 use crate::ui::pictures::Picture;
 use crate::ui::scroll::Scroll;
 use crate::ui::text;
@@ -88,12 +89,14 @@ impl View for Ranking {
             let cy = area.cy();
             game.write(&(i + 1).to_string(), left + u.vw(2.0), cy, &style.weight(700));
             let size = u.vh(4.0);
+            let name_x = names + size + u.vh(1.0);
+            let width = game.fonts.measure(&row.nickname, &style);
+            let player = Rect::new(names, area.y, name_x + width - names, area.h);
             let picture = Rect::new(names, cy - size / 2.0, size, size);
             draw_player(game, picture, row.picture.as_deref(), row.explicit as u32 % 2 == 1);
             game.canvas.border(picture, size / 2.0, px, BLACK.alpha(0.314));
-            let name_x = picture.right() + u.vh(1.0);
-            let width = game.write(&row.nickname, name_x, cy, &style);
-            if game.ui.is_clicked(Rect::new(names, area.y, name_x + width - names, area.h)) {
+            game.write(&row.nickname, name_x, cy, &style);
+            if game.ui.is_picked(("player", i), player, Cue::Select) {
                 picked = Some(row.nickname.clone());
             }
             for (column, cell) in cells.iter().enumerate() {

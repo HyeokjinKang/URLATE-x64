@@ -1,11 +1,12 @@
 //! Controls of the settings pages.
 
 use super::ease::{EASE, SWIFT};
-use super::pointer::Typing;
+use super::pointer::{PRESSED, Typing};
 use super::text;
 use super::widgets::slider;
 use crate::app::Game;
 use crate::gfx::{Color, Rect, WHITE};
+use crate::sounds::Cue;
 use std::hash::Hash;
 
 pub const INK: Color = Color::rgb(0x404040);
@@ -55,6 +56,21 @@ pub fn wide_select_rect(game: &mut Game, at: At, options: &[String]) -> Rect {
 }
 
 pub fn select(game: &mut Game, key: impl Hash + Copy, at: At, options: &[String], selected: usize) -> Option<usize> {
+    let picked = quiet_select(game, key, at, options, selected);
+    if picked.is_some() {
+        game.ui.play(Cue::Move);
+    }
+    picked
+}
+
+/// Select box for what is heard once it is chosen.
+pub fn quiet_select(
+    game: &mut Game,
+    key: impl Hash + Copy,
+    at: At,
+    options: &[String],
+    selected: usize,
+) -> Option<usize> {
     let rect = select_rect(game, at);
     select_box(game, key, rect, options, selected, true);
     let turned = game.take_turn(rect);
@@ -82,7 +98,11 @@ pub fn still_select(
     game.canvas.fade(OFF_ALPHA + (1.0 - OFF_ALPHA) * on);
     select_box(game, key, rect, options, selected, is_on);
     game.canvas.restore();
-    game.popup.take(key).filter(|picked| is_on && *picked != selected)
+    let picked = game.popup.take(key).filter(|picked| is_on && *picked != selected);
+    if picked.is_some() {
+        game.ui.play(Cue::Move);
+    }
+    picked
 }
 
 fn select_box(game: &mut Game, key: impl Hash + Copy, rect: Rect, options: &[String], selected: usize, is_on: bool) {
@@ -114,12 +134,21 @@ pub fn button_width(game: &mut Game, label: &str, kind: Kind) -> f32 {
 pub fn button(game: &mut Game, key: impl Hash, at: At, label: &str, kind: Kind) -> bool {
     let width = button_width(game, label, kind);
     let rect = box_at(game, at, width);
-    button_in(game, key, rect, label, kind)
+    let key = ("button", super::pointer::id(key));
+    game.ui.touch(key, rect);
+    let is_clicked = button_in(game, key, rect, label, kind);
+    if is_clicked {
+        game.ui.play(Cue::Select);
+    }
+    is_clicked
 }
 
+/// Button without a sound.
 pub fn button_in(game: &mut Game, key: impl Hash, rect: Rect, label: &str, kind: Kind) -> bool {
+    let key = ("button", super::pointer::id(key));
     let is_hot = game.ui.is_hot(rect);
-    let hover = game.ui.fade(("button", super::pointer::id(key)), is_hot, 200.0, EASE);
+    let hover = game.ui.fade(key, is_hot, 200.0, EASE);
+    game.press(key, rect, PRESSED);
     let px = game.u.px(1.0);
     let paper = match kind {
         Kind::Danger => DANGER.mix(DANGER_HOVER, hover),
@@ -141,15 +170,21 @@ pub fn button_in(game: &mut Game, key: impl Hash, rect: Rect, label: &str, kind:
             game.canvas.line((tip.0 - half, tip.1 + half * side), tip, 2.0 * px, true, WHITE);
         }
     }
+    game.canvas.restore();
     game.ui.is_clicked(rect)
 }
 
-/// Square button with an icon.
+/// Square button with an icon. What it does is heard, if anything.
 pub fn icon_button(game: &mut Game, key: impl Hash, at: At, icon: &'static str, is_dark: bool) -> bool {
     let size = game.u.vh(HEIGHT_VH);
     let rect = Rect::new(at.right - size, at.cy - size / 2.0, size, size);
     let is_hot = game.ui.is_hot(rect);
-    let hover = game.ui.fade(("icon button", super::pointer::id(key)), is_hot, 200.0, EASE);
+    let key = ("icon button", super::pointer::id(key));
+    let hover = game.ui.fade(key, is_hot, 200.0, EASE);
+    if is_dark {
+        game.ui.touch(key, rect);
+    }
+    game.press(key, rect, PRESSED);
     let radius = 10.0 * game.u.px(1.0);
     let (paper, ink) = if is_dark {
         (DARK.mix(Color::rgb(0x222222), hover), WHITE)
@@ -164,6 +199,7 @@ pub fn icon_button(game: &mut Game, key: impl Hash, at: At, icon: &'static str, 
     let icon = game.art.icon(icon, height);
     let area = Rect::centered(rect.cx(), rect.cy(), height * icon.ratio(), height);
     game.canvas.image_with(&icon, area, [0.0, 0.0, 1.0, 1.0], 0.0, ink);
+    game.canvas.restore();
     game.ui.is_clicked(rect)
 }
 
@@ -178,7 +214,15 @@ pub fn toggle(game: &mut Game, key: impl Hash, at: At, is_on: bool) -> bool {
     let knob = Rect::centered(x, rect.cy() + game.u.px(1.0), radius * 2.0, radius * 2.0);
     game.canvas.shadow(knob, radius, 3.0 * game.u.px(1.0), Color::rgb(0).alpha(0.25));
     game.canvas.circle(x, rect.cy(), radius, WHITE);
-    game.ui.is_clicked(rect)
+    is_flipped(game, rect, is_on)
+}
+
+fn is_flipped(game: &mut Game, rect: Rect, is_on: bool) -> bool {
+    let is_flipped = game.ui.is_clicked(rect);
+    if is_flipped {
+        game.ui.play(Cue::switch(!is_on));
+    }
+    is_flipped
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -243,7 +287,11 @@ pub fn range(game: &mut Game, key: impl Hash + Copy, at: At, value: f32, range: 
     if turned != 0.0 {
         changed = Some(snap(value + turned.signum() * range.notch));
     }
-    changed.map(tidy).filter(|changed| *changed != value)
+    let changed = changed.map(tidy).filter(|changed| *changed != value);
+    if changed.is_some() {
+        game.ui.play(Cue::Move);
+    }
+    changed
 }
 
 /// Label that is struck through when it is on. Returns its width and whether it was flipped.
@@ -264,5 +312,5 @@ pub fn chip(game: &mut Game, key: impl Hash, x: f32, cy: f32, label: &str, dot: 
     if is_on {
         game.canvas.rect(Rect::new(left, cy - px, label_width, 1.5 * px), WHITE);
     }
-    (width, game.ui.is_clicked(rect))
+    (width, is_flipped(game, rect, is_on))
 }

@@ -100,6 +100,24 @@ pub struct Hold {
     label: String,
 }
 
+/// A missed note or a bullet that hit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Miss {
+    /// In the song
+    pub ms: f64,
+    pub is_bullet: bool,
+}
+
+/// How early or late a note was hit or let go.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HitTiming {
+    /// In the song
+    pub ms: f64,
+    /// Negative when it was early
+    pub delta_ms: f64,
+    pub judge: Judge,
+}
+
 /// Sounds and flashes caused since the last `take_cues`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cues {
@@ -134,7 +152,8 @@ pub struct Play {
     pub cursor: Point,
     pub cursor_down: Option<Key>,
     pub cursor_changed_ms: Option<f64>,
-    pub miss_points: Vec<f64>,
+    pub misses: Vec<Miss>,
+    pub timings: Vec<HitTiming>,
     pub key_log: Vec<KeyLogEntry>,
     pub key_log_ms: f64,
     pub combo_alert: Option<(u32, f64)>,
@@ -174,7 +193,8 @@ impl Play {
             cursor: Point::default(),
             cursor_down: None,
             cursor_changed_ms: None,
-            miss_points: Vec::new(),
+            misses: Vec::new(),
+            timings: Vec::new(),
             key_log: Vec::new(),
             key_log_ms: 0.0,
             combo_alert: None,
@@ -395,6 +415,7 @@ impl Play {
         let frames = self.frames_from(note.beat, beats);
         let judge = if note.is_wheel() { judge_wheel(frames) } else { judge_press(frames) };
         let side = if beats < note.beat { Side::Fast } else { Side::Late };
+        self.time_hit(note.beat, beats, judge);
         self.count(judge);
         let kind = if note.is_hold() {
             self.notes[i].held = true;
@@ -413,6 +434,13 @@ impl Play {
         self.effects.judge(at, judge, Some(side), now.wall_ms);
         self.log(EventKind::Press, Some(i), judge.name(), label, now);
         self.log_key(KeyResult::Judge(judge), label, now.wall_ms);
+    }
+
+    fn time_hit(&mut self, target: f64, beats: f64, judge: Judge) {
+        let at = self.timing.ms_at(beats);
+        let ms = at + self.pattern.information.offset + self.options.sound_offset;
+        let delta_ms = (at - self.timing.ms_at(target)) / self.options.rate;
+        self.timings.push(HitTiming { ms, delta_ms, judge });
     }
 
     fn count(&mut self, judge: Judge) {
@@ -526,10 +554,12 @@ impl Play {
         let note = &mut self.pattern.notes[i];
         let position = Point::new(note.x, note.y);
         let side = if beats < note.beat + note.duration { Side::Fast } else { Side::Late };
+        let end = note.beat + note.duration;
         note.beat = beats - note.duration;
         if judge == Judge::Miss {
-            self.miss_points.push(now.song_ms);
+            self.misses.push(Miss { ms: now.song_ms, is_bullet: false });
         } else {
+            self.time_hit(end, beats, judge);
             self.effects.click(ClickKind::HoldRelease, position, judge, now.wall_ms);
         }
         self.add_score(judge, 2.0 / f64::from(hold.total), false, now);
@@ -651,7 +681,7 @@ impl Play {
     fn hit_bullet(&mut self, i: usize, at: Point, cursor: Point, now: Moment) {
         self.advance_holds(now);
         self.counts.bullet += 1;
-        self.miss_points.push(now.song_ms + self.options.display_offset);
+        self.misses.push(Miss { ms: now.song_ms + self.options.display_offset, is_bullet: true });
         self.combo = 0;
         self.effects.explode(at, now.wall_ms);
         self.bullets[i].destroyed = true;
@@ -741,7 +771,7 @@ impl Play {
         self.check_last_note(i, now);
         self.effects.judge(at, Judge::Miss, None, now.wall_ms);
         self.cues.flash = true;
-        self.miss_points.push(screen_ms);
+        self.misses.push(Miss { ms: screen_ms, is_bullet: false });
         self.log(EventKind::Miss, Some(i), Judge::Miss.name(), "", now);
         self.log_key(KeyResult::Judge(Judge::Miss), "-", now.wall_ms);
     }

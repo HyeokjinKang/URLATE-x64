@@ -1,13 +1,19 @@
 //! What the pages over the menu have in common.
 
 use crate::app::Game;
-use crate::gfx::{Align, BLACK, Color, Family, Rect, Style, WHITE};
+use crate::gfx::{Align, BLACK, Color, Rect, Style, WHITE};
 use crate::keys;
+use crate::ui::ease::EASE;
+use crate::ui::keycap::{self, key, key_width};
+use crate::ui::pointer::PRESSED;
 use crate::ui::scroll::{Look, Scroll};
 use crate::ui::text;
+use std::f32::consts::FRAC_PI_2;
 
 pub const LINK: Color = Color::rgb(0x2196F3);
 pub const INK: Color = Color::rgb(0x333333);
+/// Letters of the keys below the buttons at the top
+const KEY_VH: f32 = 1.1;
 
 pub const DARK_SCROLL: Look =
     Look { track: Color::rgb(0x8F8F8F), thumb: Color::rgb(0xDDDDDD), thumb_hover: WHITE, width: 3.0 };
@@ -38,24 +44,61 @@ pub fn title_at(game: &mut Game, key: &str, top: f32) {
     game.say(key, game.u.vw(5.0), top + game.u.vh(8.0), &style);
 }
 
-/// Close button of a page. Returns whether the page is to be closed.
-pub fn close(game: &mut Game, is_dark: bool) -> bool {
-    let size = game.u.vh(3.0);
-    let cross = Rect::new(game.w - game.u.vw(5.0) - size, game.u.vh(6.0), size, size);
-    let width = game.u.vh(5.6);
-    let label = Rect::new(cross.x - game.u.vw(0.8) - width, cross.y, width, size);
-    let (ink, line) =
-        if is_dark { (WHITE.alpha(0.8), WHITE.alpha(0.6)) } else { (Color::rgb(0x9B9B9B), Color::rgb(0xCCCCCC)) };
-    key_box(game, "ESC", label, ink, line);
-    game.icon("xmark-circle-000000", cross.cx(), cross.cy(), size, if is_dark { WHITE } else { BLACK });
-    game.ui.is_clicked(cross) || game.ui.is_key(keys::ESCAPE)
+/// Place of a button at the top with its key below, from its right edge.
+pub fn shortcut_rect(game: &Game, right: f32) -> Rect {
+    let u = game.u;
+    let size = (u.vh(4.0), u.vh(3.0 + 0.8) + keycap::Look::gray(u.vh(KEY_VH)).height());
+    Rect::new(right - size.0, u.vh(6.0), size.0, size.1)
 }
 
-pub fn key_box(game: &mut Game, name: &str, rect: Rect, ink: Color, line: Color) {
-    let px = game.u.px(1.0);
-    game.canvas.border(rect, 10.0 * px, 2.0 * px, line);
-    let style = Style::new(Family::Montserrat, 600, game.u.vh(1.4), ink).center();
-    game.write(name, rect.cx(), rect.cy(), &style);
+/// Right edge of the buttons at the top.
+pub fn shortcut_edge(game: &Game) -> f32 {
+    game.w - game.u.vw(5.0) + game.u.vh(0.5)
+}
+
+/// Button with its key below. `draw` gets the place of its icon and how far the pointer is on it.
+pub fn shortcut(
+    game: &mut Game,
+    id: &str,
+    name: &str,
+    area: Rect,
+    is_dark: bool,
+    draw: impl FnOnce(&mut Game, Rect, f32),
+) -> bool {
+    let u = game.u;
+    let is_hot = game.ui.is_hot(area);
+    let hover = game.ui.fade(("shortcut", id), is_hot, 300.0, EASE);
+    game.press(("shortcut", id), area, PRESSED);
+    draw(game, Rect::new(area.cx() - u.vh(1.5), area.y, u.vh(3.0), u.vh(3.0)), hover);
+    let size = u.vh(KEY_VH);
+    let look = if is_dark { keycap::Look::light(size) } else { keycap::Look::gray(size) };
+    let width = key_width(game, name, look);
+    key(game, name, area.cx() - width / 2.0, area.bottom() - look.height() / 2.0, look);
+    game.canvas.restore();
+    game.ui.is_clicked(area)
+}
+
+/// Gear that turns with the pointer on it.
+pub fn gear(game: &mut Game, area: Rect, hover: f32, ink: Color) {
+    game.canvas.save();
+    game.canvas.translate(area.cx(), area.cy());
+    game.canvas.rotate(FRAC_PI_2 * hover);
+    game.icon("settings", 0.0, 0.0, area.h, ink);
+    game.canvas.restore();
+}
+
+/// Close button of a page. Returns whether the page is to be closed.
+pub fn close(game: &mut Game, is_dark: bool) -> bool {
+    let area = shortcut_rect(game, shortcut_edge(game));
+    close_at(game, "close", area, is_dark) || game.ui.is_key(keys::ESCAPE)
+}
+
+/// Cross with its key below. Returns whether it was clicked.
+pub fn close_at(game: &mut Game, id: &str, area: Rect, is_dark: bool) -> bool {
+    let ink = if is_dark { WHITE } else { BLACK };
+    shortcut(game, id, "ESC", area, is_dark, |game, icon, _| {
+        game.icon("xmark-circle-000000", icon.cx(), icon.cy(), icon.h, ink);
+    })
 }
 
 /// Scroll the whole page. The offset is subtracted from the positions of its content.

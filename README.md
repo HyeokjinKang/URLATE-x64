@@ -48,6 +48,7 @@ A release without the installer of its own version, such as after step 1 was for
 | `F11`, `Alt + Enter` | Switch between a window and the mode that covers the screen |
 | `Shift` + wheel      | Volume                                                      |
 | `Esc`                | Pause, go back, quit from the menu                          |
+| `F2`, `F3`, `F4`     | Ranking, profile and settings on the song select            |
 
 ## Screen modes
 

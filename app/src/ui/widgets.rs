@@ -1,13 +1,12 @@
 //! Controls used by more than one screen.
 
-use super::ease::Ease;
+use super::ease::POP;
 use super::pointer::Ui;
 use crate::gfx::{Canvas, Color, Rect, WHITE};
 use std::hash::Hash;
 
 const TRACK: Color = Color::rgb(0xE2E2E2);
 const INK: Color = Color::rgb(0x373737);
-const POP: Ease = Ease(0.34, 1.56, 0.64, 1.0);
 
 /// Horizontal slider from 0 to 1. Returns the new value while it is dragged.
 pub fn slider(canvas: &mut Canvas, ui: &mut Ui, key: impl Hash + Copy, rect: Rect, value: f32) -> Option<f32> {

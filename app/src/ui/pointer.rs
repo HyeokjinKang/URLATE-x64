@@ -1,12 +1,20 @@
 //! What the player does with the pointer and keys on a screen, and the animations that follow.
 
-use super::ease::Ease;
+use super::ease::{Ease, POP};
 use super::field::Fields;
 use crate::gfx::Rect;
 use crate::keys;
 use crate::platform::window::{Button, Input};
+use crate::sounds::Cue;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+
+const PRESS_MS: f64 = 50.0;
+const RELEASE_MS: f64 = 250.0;
+/// Size of something while it is pressed
+pub const PRESSED: f32 = 0.93;
+/// The same for larger things
+pub const PRESSED_LARGE: f32 = 0.95;
 
 /// A value on its way to another.
 struct Glide {
@@ -60,6 +68,14 @@ pub struct Ui {
     is_covered: bool,
     held: Option<u64>,
     wants_hand: bool,
+    /// Where the pointer was in the last frame
+    last_pointer: Option<(f32, f32)>,
+    /// What the pointer is on and was on in the last frame, of the things with a sound
+    touched: Option<u64>,
+    last_touched: Option<u64>,
+    cues: Vec<Cue>,
+    /// Name of what the pointer is on
+    tip: Option<(u64, String)>,
     glides: HashMap<u64, Glide>,
 }
 
@@ -107,6 +123,12 @@ impl Ui {
         self.keys.clear();
         self.wheel = 0.0;
         self.just_pressed = false;
+        let has_moved = self.pointer.is_some() && self.pointer != self.last_pointer;
+        if has_moved && self.touched.is_some() && self.touched != self.last_touched {
+            self.play(Cue::Hover);
+        }
+        self.last_touched = self.touched.take();
+        self.last_pointer = self.pointer;
         if std::mem::take(&mut self.released) {
             self.pressed = None;
             self.held = None;
@@ -181,6 +203,63 @@ impl Ui {
             && self.released
             && !self.is_over(rect)
             && self.pressed.is_some_and(|(x, y)| !rect.contains(x, y))
+    }
+
+    /* ---- Feedback ------------------------------------------------------------------ */
+
+    /// Ask for a sound, which starts at the end of the frame.
+    pub fn play(&mut self, cue: Cue) {
+        self.cues.push(cue);
+    }
+
+    pub fn take_cues(&mut self) -> Vec<Cue> {
+        std::mem::take(&mut self.cues)
+    }
+
+    /// Make a sound when the pointer moves onto this.
+    pub fn touch(&mut self, key: impl Hash, rect: Rect) {
+        if self.is_over(rect) {
+            self.touched = Some(id(key));
+        }
+    }
+
+    /// Clicked, for something that sounds when the pointer comes and when it is clicked.
+    pub fn is_picked(&mut self, key: impl Hash, rect: Rect, cue: Cue) -> bool {
+        self.touch(key, rect);
+        let is_clicked = self.is_clicked(rect);
+        if is_clicked {
+            self.play(cue);
+        }
+        is_clicked
+    }
+
+    /// Show a name while the pointer rests on this.
+    pub fn tip(&mut self, key: impl Hash, rect: Rect, label: &str) {
+        if self.is_over(rect) {
+            self.tip = Some((id(key), label.to_owned()));
+        }
+    }
+
+    pub fn take_tip(&mut self) -> Option<(u64, String)> {
+        self.tip.take()
+    }
+
+    /// The button went down inside `rect` and is still held.
+    pub fn is_down(&self, rect: Rect) -> bool {
+        let is_inside =
+            |(x, y): (f32, f32)| rect.contains(x, y) && self.region.is_none_or(|region| region.contains(x, y));
+        self.is_listening() && !self.released && self.pressed.is_some_and(is_inside)
+    }
+
+    /// Scale of something that gives way while it is pressed.
+    pub fn press(&mut self, key: impl Hash, rect: Rect, depth: f32) -> f32 {
+        let (target, duration) = if self.is_down(rect) { (depth, PRESS_MS) } else { (1.0, RELEASE_MS) };
+        self.glide(("press", id(key)), target, duration, POP)
+    }
+
+    /// Show something as pressed that was chosen with a key.
+    pub fn tap(&mut self, key: impl Hash) {
+        self.glides.insert(id(("press", id(key))), Glide { from: PRESSED_LARGE, to: 1.0, start: self.now });
     }
 
     /// Notches turned over `rect`, which nothing else gets then.
@@ -316,6 +395,44 @@ mod tests {
         ui.on_input(&Input::Pointer { x: 25.0, y: 5.0 });
         ui.on_input(&Input::Button { button: Button::Left, is_down: false });
         assert!(!ui.is_clicked(a) && !ui.is_clicked(b));
+    }
+
+    #[test]
+    fn sounds_when_the_pointer_moves_onto_something() {
+        let mut ui = Ui::default();
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let mut frame = |x: Option<f32>, key: u32| {
+            if let Some(x) = x {
+                ui.on_input(&Input::Pointer { x, y: 5.0 });
+            }
+            ui.touch(key, rect);
+            ui.end();
+            ui.take_cues()
+        };
+        assert_eq!(frame(Some(20.0), 0), []);
+        assert_eq!(frame(Some(5.0), 0), [Cue::Hover]);
+        assert_eq!(frame(Some(6.0), 0), []);
+        assert_eq!(frame(None, 1), []);
+        assert_eq!(frame(Some(5.0), 2), [Cue::Hover]);
+    }
+
+    #[test]
+    fn gives_way_while_it_is_pressed() {
+        let mut ui = Ui::default();
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        ui.begin(1000.0);
+        assert_eq!(ui.press("a", rect, 0.9), 1.0);
+        ui.on_input(&Input::Pointer { x: 5.0, y: 5.0 });
+        ui.on_input(&Input::Button { button: Button::Left, is_down: true });
+        ui.press("a", rect, 0.9);
+        ui.begin(1100.0);
+        assert_eq!(ui.press("a", rect, 0.9), 0.9);
+        ui.on_input(&Input::Button { button: Button::Left, is_down: false });
+        ui.press("a", rect, 0.9);
+        ui.begin(1400.0);
+        assert_eq!(ui.press("a", rect, 0.9), 1.0);
+        ui.tap("a");
+        assert_eq!(ui.press("a", rect, 0.9), PRESSED_LARGE);
     }
 
     #[test]

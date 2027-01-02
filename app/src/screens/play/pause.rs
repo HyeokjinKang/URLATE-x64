@@ -3,6 +3,8 @@
 use crate::app::Game;
 use crate::gfx::{Color, Rect, WHITE};
 use crate::ui::ease::EASE;
+use crate::ui::keycap::{self, Look};
+use crate::ui::pointer::PRESSED_LARGE;
 use crate::ui::text;
 
 /// Must match MAX_PAUSES in URLATE-v3l-backend src/replay-check.ts.
@@ -40,7 +42,9 @@ pub fn draw(game: &mut Game, pauses: Option<u32>) -> Option<Choice> {
     let names = ["Resume", "Retry", "Back to home"];
     let mut widths = names.map(|name| game.fonts.measure(name, &style));
     let name_width = widths[0];
-    widths[0] += count.as_ref().map_or(0.0, |count| game.fonts.measure(count, &small));
+    let count_width = count.as_ref().map_or(0.0, |count| game.fonts.measure(count, &small));
+    let escape = Look::light(game.u.vh(1.5));
+    widths[0] += count_width + game.u.vw(0.8) + keycap::key_width(game, "ESC", escape);
     let width = widths.into_iter().fold(0.0, f32::max) + 30.0 * px;
 
     let mut choice = None;
@@ -50,6 +54,12 @@ pub fn draw(game: &mut Game, pauses: Option<u32>) -> Option<Choice> {
         let is_disabled = i == 0 && is_blocked;
         let is_hot = !is_disabled && game.ui.is_hot(rect);
         let hover = game.ui.fade(("pause", i), is_hot, 200.0, EASE);
+        let scale = if is_disabled { 1.0 } else { game.ui.press(("pause", i), rect, PRESSED_LARGE) };
+        if !is_disabled {
+            game.ui.touch(("pause", i), rect);
+        }
+        game.canvas.save();
+        game.canvas.scale_about(rect.x, rect.cy(), scale);
         game.canvas.rect(rect, WHITE.alpha(0.133 * hover));
         let color = WHITE.alpha(if is_disabled { 0.267 } else { 1.0 });
         game.fonts.draw(&mut game.canvas, name, left + 15.0 * px, rect.cy(), &style.color(color));
@@ -64,6 +74,11 @@ pub fn draw(game: &mut Game, pauses: Option<u32>) -> Option<Choice> {
                 &small.color(color),
             );
         }
+        if i == 0 {
+            let x = left + 15.0 * px + name_width + count_width + game.u.vw(0.8);
+            keycap::key(game, "ESC", x, rect.cy(), escape);
+        }
+        game.canvas.restore();
         if !is_disabled && game.ui.is_clicked(rect) {
             choice = Some([Choice::Resume, Choice::Retry, Choice::Leave][i]);
         }
@@ -73,8 +88,7 @@ pub fn draw(game: &mut Game, pauses: Option<u32>) -> Option<Choice> {
     y += gap * 2.0;
     let style = text(600, game.u.vh(2.0), WHITE.alpha(0.467));
     for key in ["menu_volume", "menu_pause_limit"].into_iter().take(1 + usize::from(pauses.is_some())) {
-        let line = game.lang.get(key).to_owned();
-        game.fonts.draw(&mut game.canvas, &line, left, y + note / 2.0, &style);
+        keycap::say_with_shift(game, key, left, y + note / 2.0, &style, Look::light(game.u.vh(1.4)));
         y += note;
     }
     choice
