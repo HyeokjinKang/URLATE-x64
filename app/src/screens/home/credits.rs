@@ -7,9 +7,11 @@ use crate::gfx::{Color, Rect, Texture, WHITE};
 use crate::net::api::TeamEntry;
 use crate::net::client::Task;
 use crate::platform::storage::open_in_browser;
+use crate::sounds::Cue;
 use crate::ui::art;
 use crate::ui::ease::EASE;
 use crate::ui::heading;
+use crate::ui::pointer::PRESSED;
 use crate::ui::scroll::Scroll;
 use std::sync::Arc;
 
@@ -131,15 +133,20 @@ impl View for Credits {
                 if !key.is_empty() {
                     let image = game.art.image(image);
                     game.canvas.image_cover(&image, area, radius, WHITE);
-                    let is_hot = game.ui.is_hot(area);
+                    let is_hot = game.ui.is_hot(area) || game.ui.is_focused(("member", *key));
                     shown = game.ui.fade(("member", *key), is_hot, 300.0, EASE);
+                }
+                // The name gives way, with the white behind it
+                game.press(("member", *key, i), area, if key.is_empty() { 1.0 } else { PRESSED });
+                if !key.is_empty() {
                     game.canvas.round_rect(area, radius, WHITE.alpha(0.7 * shown));
-                    if game.ui.is_clicked(area) {
+                    if game.ui.is_chosen(("member", *key), area, Cue::Select) {
                         picked = Some(*key);
                     }
                 }
                 let style = heading(600, u.vh(2.0), INK.alpha(shown)).center();
                 game.write(name, area.cx(), area.cy(), &style);
+                game.canvas.restore();
             }
             y += u.vw(10.0) + u.vh(3.0);
         }

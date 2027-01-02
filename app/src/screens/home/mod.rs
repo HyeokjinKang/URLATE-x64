@@ -3,6 +3,7 @@
 mod about;
 mod credits;
 mod menu;
+mod morph;
 mod options;
 mod page;
 mod profile;
@@ -16,11 +17,15 @@ use super::play::{PlayScreen, Setup};
 use crate::app::{Game, Screen};
 use crate::gfx::BLACK;
 use crate::platform::window::Stamped;
+use crate::sounds::Cue;
 use crate::ui::ease::EASE_IN_OUT;
 use menu::{APPEAR_DELAY_MS, Menu};
+use morph::{Morph, Places};
 
 const FADE_MS: f64 = 300.0;
 const EDITOR_FADE_MS: f32 = 300.0;
+/// Corners of the play card
+const CARD_RADIUS_VH: f32 = 2.0;
 
 pub enum Go {
     Back,
@@ -38,27 +43,51 @@ pub trait View {
     fn frame(&mut self, game: &mut Game) -> Option<Go>;
 
     fn close(&mut self, _game: &mut Game) {}
+
+    /// Whether it grows out of the play card of the menu instead of fading in.
+    fn is_card(&self) -> bool {
+        false
+    }
+
+    /// How far it has grown, while it does.
+    fn set_morph(&mut self, _morph: Option<Morph>) {}
 }
 
 struct Layer {
     view: Box<dyn View>,
     opened_ms: f64,
     closed_ms: Option<f64>,
+    is_card: bool,
 }
 
 impl Layer {
+    /// How long it takes to open and to close.
+    fn times(&self) -> [f64; 2] {
+        if self.is_card { [morph::OPEN_MS, morph::CLOSE_MS] } else { [FADE_MS; 2] }
+    }
+
+    fn morph(&self, now: f64, places: Places) -> Option<Morph> {
+        if !self.is_card || self.is_solid(now) {
+            return None;
+        }
+        Some(match self.closed_ms {
+            Some(at) => Morph::close(places, now - at),
+            None => Morph::open(places, now - self.opened_ms),
+        })
+    }
+
     fn opacity(&self, now: f64) -> f32 {
         let closing = self.closed_ms.map_or(0.0, |at| EASE_IN_OUT.since(now, at, FADE_MS));
         EASE_IN_OUT.since(now, self.opened_ms, FADE_MS) * (1.0 - closing)
     }
 
     fn is_gone(&self, now: f64) -> bool {
-        self.closed_ms.is_some_and(|at| now - at >= FADE_MS)
+        self.closed_ms.is_some_and(|at| now - at >= self.times()[1])
     }
 
     /// Whether nothing below can be seen.
     fn is_solid(&self, now: f64) -> bool {
-        self.closed_ms.is_none() && now - self.opened_ms >= FADE_MS
+        self.closed_ms.is_none() && now - self.opened_ms >= self.times()[0]
     }
 }
 
@@ -91,7 +120,8 @@ impl HomeScreen {
 
     fn push(&mut self, game: &mut Game, mut view: Box<dyn View>) {
         view.open(game);
-        self.layers.push(Layer { view, opened_ms: game.now, closed_ms: None });
+        let is_card = view.is_card() && !game.is_still;
+        self.layers.push(Layer { view, opened_ms: game.now, closed_ms: None, is_card });
     }
 }
 
@@ -107,10 +137,12 @@ impl Screen for HomeScreen {
 
     fn frame(&mut self, game: &mut Game) -> Option<Box<dyn Screen>> {
         let now = game.now;
+        game.volume.has_sound = true;
         if game.ui.is_shift_down && game.ui.wheel != 0.0 && !game.dialog.is_open() {
             let is_up = (game.ui.wheel > 0.0) != (game.settings.input.wheel_reverse != 0);
             game.ui.wheel = 0.0;
             game.step_volume(is_up);
+            game.ui.play(Cue::Move);
         }
         let is_opening = self.menu.entry() == Entry::Start && now - self.since < APPEAR_DELAY_MS;
         if !is_opening {
@@ -124,10 +156,21 @@ impl Screen for HomeScreen {
             game.ui.cover(top.is_some() || is_opening);
             go = self.menu.frame(game);
         }
+        let is_morphing = self.layers.iter().any(|layer| layer.is_card && !layer.is_solid(now));
+        let places = if is_morphing { self.menu.places(game) } else { Places::default() };
         for (i, layer) in self.layers.iter_mut().enumerate().skip(bottom.unwrap_or(0)) {
             game.ui.cover(top != Some(i));
             game.canvas.save();
-            game.canvas.fade(layer.opacity(now));
+            let morph = layer.morph(now, places);
+            layer.view.set_morph(morph);
+            if let Some(morph) = morph {
+                game.canvas.fade(morph.opacity);
+                let radius = game.u.vh(CARD_RADIUS_VH);
+                let full = page::full(game);
+                morph.cut(&mut game.canvas, full, radius);
+            } else {
+                game.canvas.fade(layer.opacity(now));
+            }
             let next = layer.view.frame(game);
             game.canvas.restore();
             if top == Some(i) {

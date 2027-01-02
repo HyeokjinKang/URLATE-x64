@@ -5,15 +5,19 @@ use super::{Go, View, page};
 use crate::app::Game;
 use crate::audio::{self, Group, Mode, Output, State};
 use crate::gfx::{Color, Rect, WHITE};
+use crate::keys;
 use crate::lang::Language;
 use crate::platform::display::{Screen, ScreenMode, Size};
 use crate::screens::play::Setup;
 use crate::settings::HIT_SOUNDS;
+use crate::sounds::Cue;
 use crate::ui::controls::{
-    At, DARK, INK, Kind, Range, button, button_width, chip, icon_button, range, select, select_rect, still_select,
-    toggle, wide_select_rect,
+    At, DARK, INK, Kind, Range, button, button_width, chip, icon_button, quiet_select, range, select, select_rect,
+    still_select, toggle, wide_select_rect,
 };
 use crate::ui::ease::EASE;
+use crate::ui::keycap::{self, say_with_shift};
+use crate::ui::pointer::PRESSED;
 use crate::ui::scroll::{Look, Scroll};
 use crate::ui::text;
 
@@ -102,13 +106,15 @@ impl Panel {
         let cy = self.y + u.vh(2.6 + 1.44);
         let width = game.say(title, x, cy, &text(700, u.vh(2.4), INK));
         if !note.is_empty() {
-            game.say(note, x + width + u.vw(1.0), cy + u.vh(0.28), &text(500, u.vh(1.6), GRAY));
+            let key = keycap::Look::gray(u.vh(1.1));
+            say_with_shift(game, note, x + width + u.vw(1.0), cy + u.vh(0.28), &text(500, u.vh(1.6), GRAY), key);
         }
         self.row_y = self.y + u.vh(2.6 + HEAD_VH);
         self.y += height + u.vh(2.4);
     }
 
     fn row(&mut self, game: &mut Game, label: &str) -> At {
+        game.ui.focus.next_row();
         let pad = game.u.vw(2.2);
         let at = draw_row(game, self.left + pad, self.right - pad, self.row_y, label);
         self.row_y += game.u.vh(ROW_VH);
@@ -116,6 +122,7 @@ impl Panel {
     }
 
     fn row_with_hint(&mut self, game: &mut Game, label: &str, hint: &str) -> At {
+        game.ui.focus.next_row();
         let u = game.u;
         let x = self.left + u.vw(2.2);
         let line = u.px(1.0).max(1.0);
@@ -157,12 +164,18 @@ impl Options {
 
     fn draw_tabs(&mut self, game: &mut Game) {
         let u = game.u;
+        if game.ui.is_key_or_repeat(keys::TAB) && !game.ui.is_alt_down {
+            let step = if game.ui.is_shift_down { TABS.len() - 1 } else { 1 };
+            self.show_tab(game, (self.tab + step) % TABS.len());
+            game.ui.play(Cue::Select);
+        }
         for (i, name) in TABS.into_iter().enumerate() {
             let area = Rect::new(u.vw(5.0), u.vh(16.0) + u.vh(7.315) * i as f32, u.vw(14.0), u.vh(6.515));
             let is_selected = i == self.tab;
             let is_hot = game.ui.is_hot(area);
             let hover = game.ui.fade(("tab hover", i), is_hot && !is_selected, 200.0, EASE);
             let on = game.ui.fade(("tab", i), is_selected, 200.0, EASE);
+            game.press(("tab", i), area, if is_selected { 1.0 } else { PRESSED });
             let radius = 10.0 * u.px(1.0);
             if on > 0.0 {
                 game.canvas.shadow(area, radius, u.vh(1.0), Color::rgb(0x323232).alpha(0.25 * on));
@@ -175,11 +188,22 @@ impl Options {
             let width = game.write(&format!("0{}", i + 1), x, cy + u.vh(0.45), &text(700, u.vh(1.5), ink));
             let weight = if is_selected { 800 } else { 600 };
             game.say(name, x + width + u.vw(0.95), cy, &text(weight, u.vh(2.6), ink));
-            if game.ui.is_clicked(area) {
-                self.tab = i;
-                game.ui.stop_typing();
+            game.canvas.restore();
+            if is_selected {
+                game.ui.is_hot(area);
+            } else if game.ui.is_picked(("tab", i), area, Cue::Select) {
+                self.show_tab(game, i);
             }
         }
+        let look = keycap::Look::gray(u.vh(1.1));
+        let top = u.vh(16.0 + 7.315 * TABS.len() as f32 + 1.2);
+        keycap::key(game, "TAB", u.vw(5.0 + 1.2), top + look.height() / 2.0, look);
+    }
+
+    fn show_tab(&mut self, game: &mut Game, tab: usize) {
+        self.tab = tab;
+        game.ui.stop_typing();
+        game.ui.focus.clear();
     }
 
     /* ---- Panels ---------------------------------------------------------------------- */
@@ -289,7 +313,7 @@ impl Options {
         let at = At { right: at.right - game.u.vh(4.8) - u_gap(game), cy: at.cy };
         let names = texts(game, &HIT_SOUND_NAMES);
         let current = position(&HIT_SOUNDS, &game.settings.sound.hit_sound.as_str());
-        if let Some(i) = select(game, "hit sound", at, &names, current) {
+        if let Some(i) = quiet_select(game, "hit sound", at, &names, current) {
             game.settings.sound.hit_sound = HIT_SOUNDS[i].to_owned();
             self.preview = Some((game.now, 0));
         }
@@ -395,6 +419,7 @@ impl Options {
         panel.switch(game, "apply_to_judge", |game| &mut game.settings.game.judge_skin);
 
         panel.card(game, "hide_judge", "", 10.54 / ROW_VH);
+        game.ui.focus.next_row();
         let mut x = panel.left + game.u.vw(2.2);
         let cy = panel.row_y + game.u.vh(10.54) / 2.0;
         let line = game.u.px(1.0).max(1.0);
@@ -464,6 +489,7 @@ impl View for Options {
         page::title(game, "settings");
         self.draw_tabs(game);
         self.play_preview(game);
+        game.ui.focus.use_rows();
 
         let u = game.u;
         let tab = self.tab;

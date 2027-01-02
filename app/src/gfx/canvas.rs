@@ -27,6 +27,9 @@ const CHEVRON: u32 = 13;
 const GLOW_RING: u32 = 14;
 const FROST: u32 = 15;
 
+/// Mask that keeps everything
+const OPEN_MASK: [f32; 4] = [-1e5, -1e5, 1e5, 1e5];
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct Instance {
@@ -39,6 +42,8 @@ pub struct Instance {
     pub color0: [f32; 4],
     pub color1: [f32; 4],
     pub mode: [u32; 4],
+    pub mask: [f32; 4],
+    pub tilt: [f32; 4],
 }
 
 impl Instance {
@@ -47,7 +52,7 @@ impl Instance {
         let bounds = [rect.x, rect.y, rect.right(), rect.bottom()];
         Self {
             basis: [1.0, 0.0, 0.0, 1.0],
-            origin: [0.0, 0.0, 1.0, 1.0],
+            origin: [0.0, 0.0, 1.0, 0.0],
             bounds,
             p0: bounds,
             p1: [0.0, 0.0, 1.0, 1.0],
@@ -55,6 +60,8 @@ impl Instance {
             color0: [1.0; 4],
             color1: [1.0; 4],
             mode: [IMAGE, 0, 0, 0],
+            mask: OPEN_MASK,
+            tilt: [0.0; 4],
         }
     }
 }
@@ -193,7 +200,23 @@ struct State {
     transform: Transform,
     alpha: f32,
     clip: Option<Rect>,
+    /// Corners and radius
+    mask: ([f32; 4], f32),
+    tilt: [f32; 4],
     additive: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            transform: Transform::IDENTITY,
+            alpha: 1.0,
+            clip: None,
+            mask: (OPEN_MASK, 0.0),
+            tilt: [0.0; 4],
+            additive: false,
+        }
+    }
 }
 
 struct Brush {
@@ -216,14 +239,13 @@ pub struct Canvas {
 
 impl Default for Canvas {
     fn default() -> Self {
-        let state = State { transform: Transform::IDENTITY, alpha: 1.0, clip: None, additive: false };
         Self {
             instances: Vec::with_capacity(4096),
             batches: Vec::with_capacity(64),
             ramps: vec![[0; 4]; RAMP_WIDTH * RAMP_ROWS],
             ramps_dirty: true,
             ramp_rows: HashMap::new(),
-            state,
+            state: State::default(),
             stack: Vec::new(),
         }
     }
@@ -234,14 +256,10 @@ impl Canvas {
         self.instances.clear();
         self.batches.clear();
         self.stack.clear();
-        self.state = Self::default_state();
+        self.state = State::default();
         if self.ramp_rows.len() > RAMP_ROWS * 3 / 4 {
             self.ramp_rows.clear();
         }
-    }
-
-    fn default_state() -> State {
-        State { transform: Transform::IDENTITY, alpha: 1.0, clip: None, additive: false }
     }
 
     /* ---- State ------------------------------------------------------------- */
@@ -305,6 +323,20 @@ impl Canvas {
         self.state.clip = Some(self.state.clip.map_or(screen, |clip| clip.intersect(&screen)));
     }
 
+    /// Keep only what is inside a rounded rectangle of the current, unrotated space.
+    pub fn mask(&mut self, rect: Rect, radius: f32) {
+        let t = self.state.transform;
+        let (x0, y0) = t.apply(rect.x, rect.y);
+        let (x1, y1) = t.apply(rect.right(), rect.bottom());
+        self.state.mask = ([x0, y0, x1, y1], radius * t.scale_factor());
+    }
+
+    /// Turn what is drawn in depth around a point, like `rotateX(pitch) rotateY(yaw)` in a perspective.
+    pub fn tilt(&mut self, cx: f32, cy: f32, pitch: f32, yaw: f32) {
+        let (x, y) = self.state.transform.apply(cx, cy);
+        self.state.tilt = [x, y, pitch, yaw];
+    }
+
     /* ---- Paint -------------------------------------------------------------- */
 
     fn ramp_row(&mut self, stops: &Stops) -> u32 {
@@ -356,7 +388,7 @@ impl Canvas {
         brush: &Brush,
         texture: Option<&Arc<Texture>>,
     ) {
-        let State { transform: t, alpha, clip, additive } = self.state;
+        let State { transform: t, alpha, clip, mask, tilt, additive } = self.state;
         if alpha <= 0.0 || clip.is_some_and(|c| c.w <= 0.0 || c.h <= 0.0) {
             return;
         }
@@ -367,7 +399,7 @@ impl Canvas {
         let pad = if shape == GLYPH { 0.0 } else { 1.0 / scale };
         self.instances.push(Instance {
             basis: [t.a, t.b, t.c, t.d],
-            origin: [t.e, t.f, alpha, scale],
+            origin: [t.e, t.f, alpha, mask.1],
             bounds: [bounds[0] - pad, bounds[1] - pad, bounds[2] + pad, bounds[3] + pad],
             p0,
             p1,
@@ -375,6 +407,8 @@ impl Canvas {
             color0: brush.color0.array(),
             color1: brush.color1.array(),
             mode: [shape, brush.kind, brush.row, u32::from(additive)],
+            mask: mask.0,
+            tilt,
         });
         let same = |batch: &Batch| {
             batch.clip == clip

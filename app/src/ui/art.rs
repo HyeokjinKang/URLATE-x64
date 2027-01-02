@@ -1,10 +1,12 @@
 //! Pictures shipped with the game: images decoded in the background and icons drawn at the size they are shown.
 
+use super::rank::{Letters, Part};
 use crate::gfx::Texture;
 use resvg::{tiny_skia, usvg};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
+use urlate_core::rules::Rank;
 
 macro_rules! images {
     ($($name:literal),* $(,)?) => {
@@ -40,20 +42,6 @@ images![
     "nav/editor-active",
     "nav/rank",
     "nav/rank-active",
-    "nav/info",
-    "nav/info-active",
-    "ranks/ss",
-    "ranks/ss-back",
-    "ranks/s",
-    "ranks/s-back",
-    "ranks/a",
-    "ranks/a-back",
-    "ranks/b",
-    "ranks/b-back",
-    "ranks/c",
-    "ranks/c-back",
-    "ranks/f",
-    "ranks/f-back",
     "credits/alkmerlin",
     "credits/altari",
     "credits/coupy",
@@ -80,6 +68,7 @@ icons![
     "fc",
     "floppy-disk-solid",
     "github",
+    "help-circle",
     "info-circle",
     "instagram",
     "magnet-solid",
@@ -127,6 +116,7 @@ pub struct Art {
     images: HashMap<&'static str, Arc<Texture>>,
     incoming: Receiver<(&'static str, Texture)>,
     icons: HashMap<(&'static str, u32, bool), Arc<Texture>>,
+    letters: Letters,
     blank: Arc<Texture>,
 }
 
@@ -150,6 +140,7 @@ impl Art {
             images: HashMap::new(),
             incoming,
             icons: HashMap::new(),
+            letters: Letters::default(),
             blank: Arc::new(Texture::from_premultiplied(1, 1, vec![0; 4])),
         }
     }
@@ -183,6 +174,11 @@ impl Art {
         self.svg(name, height, false)
     }
 
+    /// The letter of a rank, or a part of it.
+    pub fn letter(&mut self, rank: Rank, part: Part, height: f32) -> Arc<Texture> {
+        self.letters.get(rank, part, height).unwrap_or_else(|| self.blank.clone())
+    }
+
     fn svg(&mut self, name: &'static str, height: f32, is_mask: bool) -> Arc<Texture> {
         let size = height.round().clamp(1.0, 1024.0) as u32;
         if let Some(icon) = self.icons.get(&(name, size, is_mask)) {
@@ -201,7 +197,7 @@ pub fn draw_large(name: &str, height: u32) -> Option<Texture> {
     render(bytes, height, false)
 }
 
-fn render(svg: &[u8], height: u32, is_mask: bool) -> Option<Texture> {
+pub(super) fn render(svg: &[u8], height: u32, is_mask: bool) -> Option<Texture> {
     let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).ok()?;
     let scale = height as f32 / tree.size().height();
     let width = (tree.size().width() * scale).ceil().max(1.0) as u32;

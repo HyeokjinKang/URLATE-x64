@@ -12,7 +12,7 @@ SamplerState smooth : register(s0);
 
 struct Instance {
   float4 basis : BASIS;     // a, b, c, d of the transform
-  float4 origin : ORIGIN;   // e, f of the transform, alpha, pixels per unit
+  float4 origin : ORIGIN;   // e, f of the transform, alpha, radius of the mask
   float4 bounds : BOUNDS;   // quad in local units
   float4 p0 : SHAPEA;
   float4 p1 : SHAPEB;
@@ -20,6 +20,8 @@ struct Instance {
   float4 color0 : COLORA;
   float4 color1 : COLORB;
   uint4 mode : MODE;        // shape, paint, ramp row, additive
+  float4 mask : MASK;       // corners of what is kept, in px before the tilt
+  float4 tilt : TILT;       // center, turn around the x axis and around the y axis
 };
 
 struct Pixel {
@@ -34,9 +36,14 @@ struct Pixel {
   nointerpolation float4 color1 : COLORB;
   nointerpolation uint4 mode : MODE;
   nointerpolation float4 contrast : CONTRAST;
+  nointerpolation float4 mask : MASK;
+  nointerpolation float radius : RADIUS;
+  float2 flat : TEXCOORD1;  // place before the tilt
 };
 
 static const float PI = 3.14159265;
+// Distance of the viewer, in heights of the screen
+static const float PERSPECTIVE = 1.2;
 static const float2 TIP = float2(0.80901699, -0.58778525);
 
 /* ---- Text contrast ------------------------------------------------------- */
@@ -67,10 +74,19 @@ Pixel vs(uint vertex : SV_VertexID, Instance i) {
   float2 corner = float2(vertex & 1, vertex >> 1);
   float2 at = lerp(i.bounds.xy, i.bounds.zw, corner);
   float2 screen = at.x * i.basis.xy + at.y * i.basis.zw + i.origin.xy;
+  float2 s = sin(i.tilt.zw);
+  float2 c = cos(i.tilt.zw);
+  float2 away = screen - i.tilt.xy;
+  float2 turned = float2(away.x * c.y, away.y * c.x + away.x * s.y * s.x);
+  float depth = 1 - (away.y * s.x - away.x * s.y * c.x) / (PERSPECTIVE * viewport.y);
+  float2 place = turned + i.tilt.xy * depth;
   Pixel o;
-  o.position = float4(screen / viewport * float2(2, -2) + float2(-1, 1), 0, 1);
+  o.position = float4(place / viewport * float2(2, -2) + float2(-1, 1) * depth, 0, depth);
   o.at = at;
-  o.origin = i.origin;
+  o.origin = float4(i.origin.xyz, sqrt(abs(i.basis.x * i.basis.w - i.basis.y * i.basis.z)));
+  o.mask = i.mask;
+  o.radius = i.origin.w;
+  o.flat = screen;
   o.bounds = i.bounds;
   o.p0 = i.p0;
   o.p1 = i.p1;
@@ -205,7 +221,7 @@ float4 paint(Pixel i) {
   return float4(ramp.rgb, ramp.a * i.color0.a);
 }
 
-float4 ps(Pixel i) : SV_Target {
+float4 shade(Pixel i) {
   float scale = i.origin.w;
   float2 p = i.at;
   float2 dx = ddx(p);
@@ -300,4 +316,9 @@ float4 ps(Pixel i) : SV_Target {
 
   float alpha = color.a * coverage * i.origin.z;
   return float4(color.rgb * alpha, i.mode.w ? 0 : alpha);
+}
+
+float4 ps(Pixel i) : SV_Target {
+  float2 halfSize = (i.mask.zw - i.mask.xy) * 0.5;
+  return shade(i) * fill(boxDistance(i.flat - i.mask.xy - halfSize, halfSize, i.radius), 1);
 }

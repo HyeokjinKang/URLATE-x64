@@ -3,9 +3,9 @@
 use super::{BULLET_INK, Editor, Layout, Leave, Mode};
 use crate::app::Game;
 use crate::game::skin::Skin;
-use crate::gfx::{Align, Color, Family, Rect, Style, WHITE};
+use crate::gfx::{Color, Family, Rect, Style, WHITE};
 use crate::ui::ease::EASE;
-use crate::ui::{heading, text};
+use crate::ui::{heading, keycap, text};
 use urlate_core::editor::{KINDS, Kind};
 
 const ICON: Color = Color::rgb(0xB3B3B3);
@@ -333,7 +333,7 @@ impl Editor {
 /// Draw a line of keys and words and return its width.
 fn draw_keys(game: &mut Game, keys: &str, x: f32, cy: f32, size: f32) -> f32 {
     let word = text(600, size, Color::rgb(0x444444));
-    let key = heading(600, size, Color::rgb(0x444444));
+    let look = keycap::Look { size: size * 0.75, ink: INK, line: INK };
     let px = game.u.px(1.0).max(1.0);
     let mut at = x;
     for part in keys.split_inclusive(']') {
@@ -354,21 +354,18 @@ fn draw_keys(game: &mut Game, keys: &str, x: f32, cy: f32, size: f32) -> f32 {
             "↓" => Some((0.0, 1.0)),
             _ => None,
         };
-        let width = if arrow.is_some() { size * 0.7 } else { game.fonts.measure(name, &key) };
-        let rect = Rect::new(at, cy - size * 0.7, width + size * 0.7, size * 1.4);
-        game.canvas.border(rect, 5.0 * px, 1.5 * px, INK);
+        let label = if arrow.is_some() { String::new() } else { name.to_uppercase() };
+        let width = keycap::key(game, &label, at, cy, look);
         if let Some((dx, dy)) = arrow {
-            let (cx, half) = (rect.cx(), size * 0.32);
+            let (cx, half) = (at + width / 2.0, size * 0.26);
             let tip = (cx + dx * half, cy + dy * half);
             game.canvas.line((cx - dx * half, cy - dy * half), tip, 1.5 * px, true, INK);
             for side in [-1.0, 1.0] {
                 let wing = (tip.0 - (dx + dy * side) * half * 0.6, tip.1 - (dy + dx * side) * half * 0.6);
                 game.canvas.line(tip, wing, 1.5 * px, true, INK);
             }
-        } else {
-            game.write(name, rect.cx(), cy, &key.align(Align::Center));
         }
-        at = rect.right();
+        at += width;
     }
     at - x
 }

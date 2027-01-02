@@ -68,6 +68,11 @@ impl Texture {
     }
 
     #[cfg(test)]
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+
+    #[cfg(test)]
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
         let at = ((y * self.width + x) * 4) as usize;
         std::array::from_fn(|i| self.pixels[at + i])

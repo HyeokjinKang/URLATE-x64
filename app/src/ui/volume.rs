@@ -11,6 +11,8 @@ const STEP: f64 = 0.05;
 #[derive(Default)]
 pub struct VolumePill {
     touched_ms: Option<f64>,
+    /// The screen below has sounds
+    pub has_sound: bool,
 }
 
 impl VolumePill {

@@ -3,6 +3,8 @@
 pub mod loading;
 mod pause;
 mod result;
+mod reveal;
+mod timing;
 
 use crate::app::{Game, Pending, Screen};
 use crate::audio::{Clip, Group, Playback, VoiceId};
@@ -15,6 +17,7 @@ use crate::net::http::NetError;
 use crate::net::session::PlaySession;
 use crate::platform::window::{Button, Capture, Input, Pointer, Stamped};
 use crate::screens::home::{Entry, HomeScreen};
+use crate::sounds::Cue;
 use crate::ui::dialog::Question;
 use crate::ui::ease::{EASE, EASE_IN_OUT};
 use crate::ui::text;
@@ -37,6 +40,8 @@ const RETRY_CLEAR_MS: f64 = 1000.0;
 /// One wheel turn counts once, however many messages it sends
 const WHEEL_INTERVAL_MS: f64 = 50.0;
 const LEAVE_FADE_MS: f32 = 300.0;
+/// The result page waits this long for its sounds to fade
+const RESULT_FADE_MS: f64 = 250.0;
 const CLIENT: &str = concat!("windows-", env!("CARGO_PKG_VERSION"));
 const RESULT_SOUND: &str = "/tracks/result.mp3";
 
@@ -97,6 +102,9 @@ pub struct PlayScreen {
     loading: Loading,
     credits: Credits,
     result_sound: Pending<Arc<Clip>>,
+    result_voice: Option<VoiceId>,
+    /// What was chosen on the result page, and when
+    chosen: Option<(result::Choice, f64)>,
     run: Option<Run>,
     /// The screen that started a test play
     from: Option<Box<dyn Screen>>,
@@ -131,7 +139,17 @@ impl PlayScreen {
             let bytes = link.file(RESULT_SOUND, Freshness::Days(30))?;
             Clip::decode(bytes).map(Arc::new).map_err(|_| NetError::BadBody)
         });
-        Self { setup, since: game.now, loading, credits, result_sound, run: None, from: None }
+        Self {
+            setup,
+            since: game.now,
+            loading,
+            credits,
+            result_sound,
+            result_voice: None,
+            chosen: None,
+            run: None,
+            from: None,
+        }
     }
 
     /// Try out a chart, and go back to the screen it came from.
@@ -140,7 +158,7 @@ impl PlayScreen {
     }
 
     fn leave(&mut self, game: &mut Game) -> Box<dyn Screen> {
-        if let Some(voice) = self.run.as_ref().and_then(|run| run.voice) {
+        for voice in self.run.as_ref().and_then(|run| run.voice).into_iter().chain(self.result_voice) {
             game.audio.stop(voice, LEAVE_FADE_MS);
         }
         if let Some(from) = self.from.take() {
@@ -178,20 +196,34 @@ impl Screen for PlayScreen {
         if let Some(run) = &mut self.run {
             let had_outcome = run.outcome.is_some();
             let choice = run.frame(game, &self.setup, self.loading.album());
-            if let Some(outcome) = &run.outcome {
+            if let Some(outcome) = &mut run.outcome {
                 if !had_outcome
                     && !outcome.has_music
                     && let Some(Ok(sound)) = self.result_sound.poll()
                 {
-                    game.audio.strike(sound, Group::Effect, 1.0);
+                    self.result_voice = Some(game.audio.play(sound, Playback::new(Group::Effect)));
                 }
-                match outcome.draw(game, &self.setup, &self.credits, self.loading.album()) {
-                    Some(result::Choice::Next) => return Some(self.leave(game)),
-                    Some(result::Choice::Retry) => {
+                let choice = outcome.draw(game, &self.setup, &self.credits, self.loading.album());
+                match self.chosen {
+                    None => {
+                        if let Some(choice) = choice {
+                            game.ui.play(Cue::Select);
+                            self.chosen = Some((choice, game.now));
+                            for voice in run.voice.into_iter().chain(self.result_voice) {
+                                game.audio.set_gain(voice, 0.0, RESULT_FADE_MS as f32);
+                            }
+                        }
+                    }
+                    Some((_, at)) if game.now - at < RESULT_FADE_MS => {}
+                    Some((result::Choice::Next, _)) => return Some(self.leave(game)),
+                    Some((result::Choice::Retry, _)) => {
                         self.setup.best_score = self.setup.best_score.max(Some(outcome.score));
+                        self.chosen = None;
+                        if let Some(voice) = self.result_voice.take() {
+                            game.audio.stop(voice, 5.0);
+                        }
                         run.restart(game, &self.setup);
                     }
-                    None => {}
                 }
             } else if choice == Some(Choice::Leave) && self.setup.is_tutorial() {
                 ask_to_skip(game);
@@ -220,6 +252,7 @@ impl Screen for PlayScreen {
                 && (game.ui.is_clicked(full) || game.ui.is_key(keys::ENTER))
                 && let Some(loaded) = self.loading.take()
             {
+                game.ui.play(Cue::Select);
                 self.run = Some(Run::new(game, &self.setup, loaded));
             }
         }
@@ -331,7 +364,8 @@ impl Run {
         setup.is_recorded() && self.play.pause_count > MAX_PAUSES
     }
 
-    fn open_menu(&mut self, game: &Game, now: Moment) {
+    fn open_menu(&mut self, game: &mut Game, now: Moment) {
+        game.ui.focus.clear();
         if !self.is_paused {
             self.resume_point = self.play.cursor;
         }
@@ -351,6 +385,7 @@ impl Run {
     fn close_menu(&mut self, game: &mut Game, setup: &Setup) {
         if !self.is_resume_blocked(setup) {
             game.save_soon();
+            game.ui.play(Cue::Select);
             self.is_menu_open = false;
         }
     }
@@ -377,7 +412,13 @@ impl Run {
     /* ---- Input ----------------------------------------------------------------- */
 
     fn on_input(&mut self, game: &mut Game, setup: &Setup, stamped: &Stamped) {
-        if self.outcome.is_some() {
+        if let Some(outcome) = &mut self.outcome {
+            if matches!(
+                stamped.input,
+                Input::Key { is_down: true, is_repeat: false, .. } | Input::Button { is_down: true, .. }
+            ) {
+                outcome.finish(stamped.at_ms);
+            }
             return;
         }
         let now = self.moment(game, stamped.at_ms);
@@ -393,6 +434,7 @@ impl Run {
                 if self.is_menu_open {
                     self.close_menu(game, setup);
                 } else {
+                    game.ui.play(Cue::Select);
                     self.open_menu(game, now);
                 }
             }
@@ -549,14 +591,19 @@ impl Run {
         let choice = pause::draw(game, pauses);
         match choice {
             Some(Choice::Resume) => self.close_menu(game, setup),
-            Some(Choice::Retry) => self.retry_ms = Some(game.now),
-            _ => {}
+            Some(Choice::Retry) => {
+                game.ui.play(Cue::Select);
+                self.retry_ms = Some(game.now);
+            }
+            Some(Choice::Leave) => game.ui.play(Cue::Back),
+            None => {}
         }
         choice
     }
 
     fn finish(&mut self, game: &mut Game, setup: &Setup, has_music: bool) {
-        let outcome = Outcome::new(&self.play, game.now, has_music, self.song.duration_ms());
+        let beats = has_music.then(|| self.play.beats(self.moment(game, game.now).song_ms));
+        let outcome = Outcome::new(&self.play, game.now, beats, self.song.duration_ms());
         match setup.difficulty {
             Some(difficulty) if !setup.is_auto => {
                 let record = Record {
@@ -577,6 +624,7 @@ impl Run {
             None if setup.is_tutorial() => game.finish_tutorial(),
             None => {}
         }
+        game.ui.focus.clear();
         self.outcome = Some(outcome);
     }
 
