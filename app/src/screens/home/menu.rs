@@ -4,7 +4,7 @@ use super::about::About;
 use super::credits::Credits;
 use super::morph::Places;
 use super::options::Options;
-use super::page::{LINK, gear, link};
+use super::page::{FOCUS_GAP, LINK, gear, link};
 use super::profile::Profile;
 use super::ranking::{Ranking, draw_player};
 use super::select::Select;
@@ -17,6 +17,7 @@ use crate::platform::clock;
 use crate::screens::play::Setup;
 use crate::sounds::Cue;
 use crate::ui::backdrop::Look;
+use crate::ui::controls::DARK;
 use crate::ui::dialog::Question;
 use crate::ui::ease::{EASE, EASE_IN_OUT, Ease, POP, SWIFT};
 use crate::ui::pictures::Picture;
@@ -124,6 +125,7 @@ impl Menu {
     pub fn frame(&mut self, game: &mut Game) -> Option<Go> {
         Select::settle(game);
         Select::prepare(game);
+        game.ui.focus.use_default();
         let full = super::page::full(game);
         game.canvas.rect(full, WHITE);
         let background = game.art.image("backgrounds/main");
@@ -173,7 +175,7 @@ impl Menu {
         game.canvas.scale_about(game.w / 2.0, game.h / 2.0, 0.9 + 0.1 * shown);
 
         let card = layout.places.card;
-        if game.ui.is_picked("play card", card, Cue::Select) {
+        if game.ui.is_chosen("play card", card, Cue::Select) {
             go = Some(Go::Open(Box::new(Select::new(game))));
         }
         game.canvas.save();
@@ -183,7 +185,7 @@ impl Menu {
         game.canvas.restore();
 
         for (i, area) in layout.side.into_iter().enumerate() {
-            if game.ui.is_picked(("menu", i), area, Cue::Select) {
+            if game.ui.is_chosen(("menu", i), area, Cue::Select) {
                 go = Some(if i == 0 { Go::Edit } else { Go::Open(Box::new(Ranking::new(game))) });
             }
             game.canvas.save();
@@ -200,7 +202,7 @@ impl Menu {
         let u = game.u;
         let Places { card, album, song } = layout.places;
         let radius = u.vh(CARD_RADIUS_VH);
-        let is_hot = game.ui.is_over(card);
+        let is_hot = game.ui.is_over(card) || game.ui.is_focused("play card");
         let hover = game.ui.fade("play hover", is_hot, 200.0, EASE);
         let light = game.ui.fade("play light", is_hot, 300.0, EASE);
         let [tilt_x, tilt_y] = self.scene.tilt;
@@ -272,7 +274,9 @@ impl Menu {
                 game.icon(name, rect.cx(), rect.cy(), size, BLACK);
             }
             game.canvas.restore();
-            if game.ui.is_clicked(rect) {
+            game.focus_ring(("header", i), rect, size / 2.0, FOCUS_GAP, DARK);
+            let is_entered = game.ui.item(("header", i), rect);
+            if game.ui.is_clicked(rect) || is_entered {
                 match i {
                     0 => ask_to_quit(game),
                     1 => go = Some(Go::Open(Box::new(Options::new(game)))),
@@ -316,8 +320,11 @@ impl Menu {
         let shown = if name.is_some() { game.ui.fade("name", is_hot, 500.0, NAME_EASE) } else { 1.0 };
         let x = picture.right() + game.u.vw(1.0) * shown;
         let width = game.fonts.measure(&label, &style);
-        let is_clicked =
-            game.ui.is_clicked(picture) || (name.is_none() && game.ui.is_clicked(Rect::new(x, picture.y, width, size)));
+        game.focus_ring("player", picture, size / 2.0, FOCUS_GAP, DARK);
+        let is_entered = game.ui.item("player", picture);
+        let is_clicked = is_entered
+            || game.ui.is_clicked(picture)
+            || (name.is_none() && game.ui.is_clicked(Rect::new(x, picture.y, width, size)));
         game.write(&label, x, cy, &style.color(BLACK.alpha(shown)));
         if !is_clicked {
             return None;
@@ -398,8 +405,7 @@ impl Menu {
                 title: game.lang.get("welcome_title").to_owned(),
                 message: game.lang.get("tutorial_prompt").to_owned(),
                 buttons: ["tutorial_accept", "tutorial_skip"].map(|key| game.lang.get(key).to_owned()).to_vec(),
-                is_waiting: true,
-                has_sound: true,
+                is_required: true,
                 ..Default::default()
             };
             game.dialog.ask(game.now, "tutorial", question);
@@ -465,7 +471,7 @@ fn layout(game: &mut Game) -> Layout {
 fn draw_side(game: &mut Game, i: usize, area: Rect) {
     let (image, active, title, subtitle) = SIDE[i];
     let u = game.u;
-    let is_hot = game.ui.is_over(area);
+    let is_hot = game.ui.is_over(area) || game.ui.is_focused(("menu", i));
     let is_down = game.ui.is_down(area);
     let hover = game.ui.fade(("side", i), is_hot, 200.0, EASE);
     let pop = game.ui.fade(("side pop", i), is_hot, 250.0, POP);

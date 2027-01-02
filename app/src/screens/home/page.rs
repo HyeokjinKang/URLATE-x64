@@ -12,6 +12,8 @@ use std::f32::consts::FRAC_PI_2;
 
 pub const LINK: Color = Color::rgb(0x2196F3);
 pub const INK: Color = Color::rgb(0x333333);
+/// Between something and the outline that shows that the keys are on it, in CSS px
+pub const FOCUS_GAP: f32 = 4.0;
 /// Letters of the keys below the buttons at the top
 const KEY_VH: f32 = 1.1;
 

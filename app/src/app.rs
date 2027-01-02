@@ -44,6 +44,8 @@ const SAVE_DELAY_MS: f64 = 1000.0;
 /// Shortest time between frames without vertical sync
 const FRAME_LIMIT_MS: f64 = 1.0;
 const FPS_INTERVAL_MS: f64 = 500.0;
+/// Line around what the keys are on
+const FOCUS_WIDTH: f32 = 2.0;
 /// Longest wait for the graphics driver to take another frame
 const FRAME_WAIT_MS: u32 = 1000;
 /// Without a finished frame for this long, none is left in the queue
@@ -238,6 +240,16 @@ impl Game {
         self.canvas.scale_about(rect.cx(), rect.cy(), scale);
     }
 
+    /// Outline around something while the keys are on it.
+    pub fn focus_ring(&mut self, key: impl Hash, rect: Rect, radius: f32, gap: f32, color: Color) {
+        if self.ui.is_focused(key) {
+            let px = self.u.px(1.0);
+            let width = (FOCUS_WIDTH * px).max(1.0);
+            let space = gap * px + width;
+            self.canvas.border(rect.inset(-space, -space), radius + space, width, color);
+        }
+    }
+
     /* ---- Account ----------------------------------------------------------------- */
 
     /// Take in what arrived since the last frame.
@@ -302,7 +314,7 @@ impl Game {
         self.ui.is_blocked = self.dialog.is_open();
         self.popup.draw(&mut self.canvas, &mut self.fonts, &mut self.ui, self.u);
         self.ui.is_blocked = false;
-        self.dialog.draw(&mut self.canvas, &mut self.fonts, &mut self.ui, self.u);
+        self.dialog.draw(&mut self.canvas, &mut self.fonts, &mut self.ui, self.u, self.is_still);
         let label = self.lang.get("volume").to_owned();
         let volume = self.settings.sound.volume.master;
         let changed = self.volume.draw(&mut self.canvas, &mut self.fonts, &mut self.ui, &label, volume, size);

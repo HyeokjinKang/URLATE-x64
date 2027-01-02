@@ -84,6 +84,8 @@ impl Outcome {
 
     pub fn draw(&mut self, game: &mut Game, setup: &Setup, credits: &Credits, album: Option<&Album>) -> Option<Choice> {
         let at = self.reveal.at(game.now);
+        // The key that skips the rest does not press a button as well.
+        let takes_keys = self.is_ranked;
         if at >= RANK && !self.is_ranked {
             self.is_ranked = true;
             if self.has_music {
@@ -102,7 +104,7 @@ impl Outcome {
         self.draw_head(game, setup, credits, album);
         self.draw_rank(game, at);
         self.draw_scores(game, at);
-        let choice = draw_buttons(game, at >= SHOW);
+        let choice = draw_buttons(game, at >= SHOW, takes_keys);
         game.canvas.restore();
         choice
     }
@@ -341,7 +343,7 @@ fn rainbow(since: f64) -> f32 {
     degrees.to_radians()
 }
 
-fn draw_buttons(game: &mut Game, is_usable: bool) -> Option<Choice> {
+fn draw_buttons(game: &mut Game, is_usable: bool, takes_keys: bool) -> Option<Choice> {
     let px = game.u.px(1.0);
     let height = game.u.vh(5.0);
     let next = Rect::new(game.w - game.u.vw(9.0), game.h - game.u.vh(3.0) - height, game.u.vw(7.0), height);
@@ -378,8 +380,12 @@ fn draw_buttons(game: &mut Game, is_usable: bool) -> Option<Choice> {
     game.canvas.image_with(&icon, area, [0.0, 0.0, 1.0, 1.0], 0.0, BLACK);
     game.canvas.restore();
 
-    let is_retry = game.ui.is_clicked(retry);
-    let is_next = game.ui.is_clicked(next);
+    let gap = 4.0;
+    game.focus_ring("result next", next, height / 2.0, gap, WHITE);
+    game.focus_ring("result retry", retry, size / 2.0, gap, WHITE);
+    game.ui.focus.use_default();
+    let is_next = game.ui.is_clicked(next) || takes_keys && game.ui.item("result next", next);
+    let is_retry = game.ui.is_clicked(retry) || takes_keys && game.ui.item("result retry", retry);
     game.ui.cover(is_covered);
     if is_retry { Some(Choice::Retry) } else { is_next.then_some(Choice::Next) }
 }

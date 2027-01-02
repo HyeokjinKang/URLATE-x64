@@ -156,8 +156,9 @@ impl Select {
         let difficulty = game.select.difficulty_selection;
         if !track.has_pattern(difficulty) {
             game.ui.play(Cue::Deny);
-            let (title, message) = (track.name.clone(), game.lang.get("not_available").to_owned());
-            game.dialog.tell(game.now, &title, &message);
+            let is_original = game.settings.general.detail_lang == "original";
+            let message = game.lang.get("not_available").to_owned();
+            game.dialog.tell(game.now, track.title(is_original), &message);
             return;
         }
         let best = game.library.record(&track.file_name, difficulty).map(|record| record.record as i64);

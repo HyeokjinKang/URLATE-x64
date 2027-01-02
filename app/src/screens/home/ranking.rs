@@ -8,6 +8,7 @@ use crate::gfx::{BLACK, Color, Rect, WHITE};
 use crate::net::api::Ranked;
 use crate::numbers::with_commas;
 use crate::sounds::Cue;
+use crate::ui::controls::DARK;
 use crate::ui::pictures::Picture;
 use crate::ui::scroll::Scroll;
 use crate::ui::text;
@@ -83,27 +84,29 @@ impl View for Ranking {
         for (i, (row, cells)) in rows.iter().zip(&cells).enumerate() {
             let area = Rect::new(left, y, right - left, row_height);
             y = area.bottom();
+            let size = u.vh(4.0);
+            let name_x = names + size + u.vh(1.0);
+            let width = game.fonts.measure(&row.nickname, &style);
+            let player = Rect::new(names, area.y, name_x + width - names, area.h);
+            if game.ui.is_chosen(("player", i), player, Cue::Select) {
+                picked = Some(row.nickname.clone());
+            }
             if area.bottom() < 0.0 || area.y > game.h {
                 continue;
             }
             let cy = area.cy();
             game.write(&(i + 1).to_string(), left + u.vw(2.0), cy, &style.weight(700));
-            let size = u.vh(4.0);
-            let name_x = names + size + u.vh(1.0);
-            let width = game.fonts.measure(&row.nickname, &style);
-            let player = Rect::new(names, area.y, name_x + width - names, area.h);
             let picture = Rect::new(names, cy - size / 2.0, size, size);
             draw_player(game, picture, row.picture.as_deref(), row.explicit as u32 % 2 == 1);
             game.canvas.border(picture, size / 2.0, px, BLACK.alpha(0.314));
             game.write(&row.nickname, name_x, cy, &style);
-            if game.ui.is_picked(("player", i), player, Cue::Select) {
-                picked = Some(row.nickname.clone());
-            }
             for (column, cell) in cells.iter().enumerate() {
                 let weight = if column == 2 { 700 } else { 400 };
                 game.write(cell, edges[column], cy, &style.weight(weight).right());
             }
             game.canvas.rect(Rect::new(left, area.bottom() - px, area.w, px), LINE);
+            let radius = 4.0 * u.px(1.0);
+            game.focus_ring(("player", i), player, radius, page::FOCUS_GAP, DARK);
         }
         page::title_at(game, "rank_title", top);
         if page::close(game, false) {

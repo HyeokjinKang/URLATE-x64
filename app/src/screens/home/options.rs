@@ -5,6 +5,7 @@ use super::{Go, View, page};
 use crate::app::Game;
 use crate::audio::{self, Group, Mode, Output, State};
 use crate::gfx::{Color, Rect, WHITE};
+use crate::keys;
 use crate::lang::Language;
 use crate::platform::display::{Screen, ScreenMode, Size};
 use crate::screens::play::Setup;
@@ -113,6 +114,7 @@ impl Panel {
     }
 
     fn row(&mut self, game: &mut Game, label: &str) -> At {
+        game.ui.focus.next_row();
         let pad = game.u.vw(2.2);
         let at = draw_row(game, self.left + pad, self.right - pad, self.row_y, label);
         self.row_y += game.u.vh(ROW_VH);
@@ -120,6 +122,7 @@ impl Panel {
     }
 
     fn row_with_hint(&mut self, game: &mut Game, label: &str, hint: &str) -> At {
+        game.ui.focus.next_row();
         let u = game.u;
         let x = self.left + u.vw(2.2);
         let line = u.px(1.0).max(1.0);
@@ -161,6 +164,11 @@ impl Options {
 
     fn draw_tabs(&mut self, game: &mut Game) {
         let u = game.u;
+        if game.ui.is_key_or_repeat(keys::TAB) && !game.ui.is_alt_down {
+            let step = if game.ui.is_shift_down { TABS.len() - 1 } else { 1 };
+            self.show_tab(game, (self.tab + step) % TABS.len());
+            game.ui.play(Cue::Select);
+        }
         for (i, name) in TABS.into_iter().enumerate() {
             let area = Rect::new(u.vw(5.0), u.vh(16.0) + u.vh(7.315) * i as f32, u.vw(14.0), u.vh(6.515));
             let is_selected = i == self.tab;
@@ -184,10 +192,18 @@ impl Options {
             if is_selected {
                 game.ui.is_hot(area);
             } else if game.ui.is_picked(("tab", i), area, Cue::Select) {
-                self.tab = i;
-                game.ui.stop_typing();
+                self.show_tab(game, i);
             }
         }
+        let look = keycap::Look::gray(u.vh(1.1));
+        let top = u.vh(16.0 + 7.315 * TABS.len() as f32 + 1.2);
+        keycap::key(game, "TAB", u.vw(5.0 + 1.2), top + look.height() / 2.0, look);
+    }
+
+    fn show_tab(&mut self, game: &mut Game, tab: usize) {
+        self.tab = tab;
+        game.ui.stop_typing();
+        game.ui.focus.clear();
     }
 
     /* ---- Panels ---------------------------------------------------------------------- */
@@ -403,6 +419,7 @@ impl Options {
         panel.switch(game, "apply_to_judge", |game| &mut game.settings.game.judge_skin);
 
         panel.card(game, "hide_judge", "", 10.54 / ROW_VH);
+        game.ui.focus.next_row();
         let mut x = panel.left + game.u.vw(2.2);
         let cy = panel.row_y + game.u.vh(10.54) / 2.0;
         let line = game.u.px(1.0).max(1.0);
@@ -472,6 +489,7 @@ impl View for Options {
         page::title(game, "settings");
         self.draw_tabs(game);
         self.play_preview(game);
+        game.ui.focus.use_rows();
 
         let u = game.u;
         let tab = self.tab;

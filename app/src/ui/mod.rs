@@ -7,6 +7,7 @@ pub mod controls;
 pub mod dialog;
 pub mod ease;
 pub mod field;
+pub mod focus;
 pub mod keycap;
 pub mod movie;
 pub mod pictures;

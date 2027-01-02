@@ -364,7 +364,8 @@ impl Run {
         setup.is_recorded() && self.play.pause_count > MAX_PAUSES
     }
 
-    fn open_menu(&mut self, game: &Game, now: Moment) {
+    fn open_menu(&mut self, game: &mut Game, now: Moment) {
+        game.ui.focus.clear();
         if !self.is_paused {
             self.resume_point = self.play.cursor;
         }
@@ -623,6 +624,7 @@ impl Run {
             None if setup.is_tutorial() => game.finish_tutorial(),
             None => {}
         }
+        game.ui.focus.clear();
         self.outcome = Some(outcome);
     }
 

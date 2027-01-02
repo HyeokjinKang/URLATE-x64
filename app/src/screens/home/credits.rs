@@ -133,14 +133,14 @@ impl View for Credits {
                 if !key.is_empty() {
                     let image = game.art.image(image);
                     game.canvas.image_cover(&image, area, radius, WHITE);
-                    let is_hot = game.ui.is_hot(area);
+                    let is_hot = game.ui.is_hot(area) || game.ui.is_focused(("member", *key));
                     shown = game.ui.fade(("member", *key), is_hot, 300.0, EASE);
                 }
                 // The name gives way, with the white behind it
                 game.press(("member", *key, i), area, if key.is_empty() { 1.0 } else { PRESSED });
                 if !key.is_empty() {
                     game.canvas.round_rect(area, radius, WHITE.alpha(0.7 * shown));
-                    if game.ui.is_picked(("member", *key), area, Cue::Select) {
+                    if game.ui.is_chosen(("member", *key), area, Cue::Select) {
                         picked = Some(*key);
                     }
                 }

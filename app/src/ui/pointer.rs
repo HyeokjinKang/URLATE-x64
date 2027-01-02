@@ -2,6 +2,7 @@
 
 use super::ease::{Ease, POP};
 use super::field::Fields;
+use super::focus::{Act, Focus};
 use crate::gfx::Rect;
 use crate::keys;
 use crate::platform::window::{Button, Input};
@@ -53,6 +54,8 @@ pub struct Ui {
     pub is_alt_down: bool,
     /// The box that takes letters
     pub fields: Fields,
+    /// What the arrow keys are on
+    pub focus: Focus,
     pub keys: Vec<KeyPress>,
     /// Notches turned since the last frame
     pub wheel: f32,
@@ -119,11 +122,12 @@ impl Ui {
     }
 
     pub fn end(&mut self) {
+        let has_moved = self.pointer.is_some() && self.pointer != self.last_pointer;
+        self.move_focus(has_moved);
         self.fields.end();
         self.keys.clear();
         self.wheel = 0.0;
         self.just_pressed = false;
-        let has_moved = self.pointer.is_some() && self.pointer != self.last_pointer;
         if has_moved && self.touched.is_some() && self.touched != self.last_touched {
             self.play(Cue::Hover);
         }
@@ -291,6 +295,48 @@ impl Ui {
 
     pub fn is_key_or_repeat(&self, vk: u16) -> bool {
         self.takes_keys() && self.keys.iter().any(|key| key.vk == vk)
+    }
+
+    /* ---- Focus --------------------------------------------------------------------- */
+
+    /// Something the arrow keys move to. Returns whether Enter pressed it.
+    pub fn item(&mut self, key: impl Hash, rect: Rect) -> bool {
+        self.is_listening() && self.focus.add(id(key), rect, false) == Act::Press
+    }
+
+    /// The same for a control on a page that has them in rows.
+    pub fn control(&mut self, key: impl Hash, rect: Rect, has_steps: bool) -> Act {
+        if self.is_listening() && self.focus.has_rows() { self.focus.add(id(key), rect, has_steps) } else { Act::None }
+    }
+
+    /// Clicked or chosen with the keys, for something that sounds.
+    pub fn is_chosen(&mut self, key: impl Hash + Copy, rect: Rect, cue: Cue) -> bool {
+        let is_entered = self.item(key, rect);
+        if is_entered {
+            self.play(cue);
+        }
+        self.is_picked(key, rect, cue) || is_entered
+    }
+
+    /// Whether the keys have moved here.
+    pub fn is_focused(&self, key: impl Hash) -> bool {
+        self.focus.is_on(id(key))
+    }
+
+    fn move_focus(&mut self, has_moved: bool) {
+        self.focus.forget();
+        if let Some(pointer) = self.pointer.filter(|_| has_moved || self.just_pressed) {
+            self.focus.on_pointer(pointer, self.just_pressed);
+        }
+        let is_typing = self.typed.is_some() || self.fields.is_open();
+        if !is_typing && !self.is_ctrl_down && !self.is_alt_down {
+            for press in std::mem::take(&mut self.keys) {
+                if self.focus.on_key(press.vk, press.is_repeat) {
+                    self.play(Cue::Move);
+                }
+            }
+        }
+        self.focus.end();
     }
 
     /* ---- Typing ------------------------------------------------------------------- */

@@ -19,6 +19,7 @@ pub enum Choice {
 
 /// `pauses` is given when their number is limited.
 pub fn draw(game: &mut Game, pauses: Option<u32>) -> Option<Choice> {
+    game.ui.focus.use_default();
     let (w, h) = (game.w, game.h);
     let px = game.u.px(1.0);
     game.canvas.frost(Rect::new(0.0, 0.0, w, h), 0.0, 10.0 * px, Color::rgb(0x111111).alpha(0.533));
@@ -52,7 +53,8 @@ pub fn draw(game: &mut Game, pauses: Option<u32>) -> Option<Choice> {
         y += 2.0 * px;
         let rect = Rect::new(left, y, width, row);
         let is_disabled = i == 0 && is_blocked;
-        let is_hot = !is_disabled && game.ui.is_hot(rect);
+        let is_hot = !is_disabled && (game.ui.is_hot(rect) || game.ui.is_focused(("pause", i)));
+        let is_entered = !is_disabled && game.ui.item(("pause", i), rect);
         let hover = game.ui.fade(("pause", i), is_hot, 200.0, EASE);
         let scale = if is_disabled { 1.0 } else { game.ui.press(("pause", i), rect, PRESSED_LARGE) };
         if !is_disabled {
@@ -79,7 +81,7 @@ pub fn draw(game: &mut Game, pauses: Option<u32>) -> Option<Choice> {
             keycap::key(game, "ESC", x, rect.cy(), escape);
         }
         game.canvas.restore();
-        if !is_disabled && game.ui.is_clicked(rect) {
+        if is_entered || !is_disabled && game.ui.is_clicked(rect) {
             choice = Some([Choice::Resume, Choice::Retry, Choice::Leave][i]);
         }
         y += row + 2.0 * px;

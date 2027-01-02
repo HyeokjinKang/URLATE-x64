@@ -1,6 +1,7 @@
 //! Controls of the settings pages.
 
 use super::ease::{EASE, SWIFT};
+use super::focus::Act;
 use super::pointer::{PRESSED, Typing};
 use super::text;
 use super::widgets::slider;
@@ -21,6 +22,10 @@ const HEIGHT_VH: f32 = 4.8;
 const WIDTH_VW: f32 = 12.0;
 /// Width of a select box that is not for its text
 const SELECT_SPACE_VW: f32 = 4.1;
+/// Between a control and the outline that shows that the keys are on it
+const RING_GAP: f32 = 4.0;
+/// The same for switches
+const SWITCH_GAP: f32 = 2.0;
 /// Opacity of a control that is off
 const OFF_ALPHA: f32 = 0.4;
 
@@ -72,11 +77,11 @@ pub fn quiet_select(
     selected: usize,
 ) -> Option<usize> {
     let rect = select_rect(game, at);
-    select_box(game, key, rect, options, selected, true);
+    let step = select_box(game, key, rect, options, selected, true);
     let turned = game.take_turn(rect);
-    let picked = if turned == 0.0 {
+    let picked = if turned == 0.0 && step == 0 {
         game.popup.take(key)?
-    } else if turned > 0.0 {
+    } else if turned > 0.0 || step < 0 {
         selected.saturating_sub(1)
     } else {
         (selected + 1).min(options.len().saturating_sub(1))
@@ -96,7 +101,9 @@ pub fn still_select(
     let on = game.ui.fade(("select on", super::pointer::id(key)), is_on, 200.0, EASE);
     game.canvas.save();
     game.canvas.fade(OFF_ALPHA + (1.0 - OFF_ALPHA) * on);
-    select_box(game, key, rect, options, selected, is_on);
+    if select_box(game, key, rect, options, selected, is_on) != 0 {
+        game.popup.open(game.now, key, rect, options.to_vec(), selected);
+    }
     game.canvas.restore();
     let picked = game.popup.take(key).filter(|picked| is_on && *picked != selected);
     if picked.is_some() {
@@ -105,7 +112,15 @@ pub fn still_select(
     picked
 }
 
-fn select_box(game: &mut Game, key: impl Hash + Copy, rect: Rect, options: &[String], selected: usize, is_on: bool) {
+/// Returns the step that the keys ask for.
+fn select_box(
+    game: &mut Game,
+    key: impl Hash + Copy,
+    rect: Rect,
+    options: &[String],
+    selected: usize,
+    is_on: bool,
+) -> i8 {
     let is_hot = is_on && game.ui.is_hot(rect);
     let hover = game.ui.fade(("select", super::pointer::id(key)), is_hot, 200.0, EASE);
     let radius = 10.0 * game.u.px(1.0);
@@ -120,9 +135,13 @@ fn select_box(game: &mut Game, key: impl Hash + Copy, rect: Rect, options: &[Str
     let shown = game.fonts.ellipsize(current, &style, rect.w - game.u.vw(SELECT_SPACE_VW));
     game.fonts.draw(&mut game.canvas, &shown, rect.x + game.u.vw(1.1), rect.cy(), &style);
 
-    if is_on && game.ui.is_clicked(rect) {
+    let id = ("select", super::pointer::id(key));
+    game.focus_ring(id, rect, radius, RING_GAP, DARK);
+    let act = if is_on { game.ui.control(id, rect, true) } else { Act::None };
+    if is_on && game.ui.is_clicked(rect) || act == Act::Press {
         game.popup.open(game.now, key, rect, options.to_vec(), selected);
     }
+    if let Act::Step(step) = act { step } else { 0 }
 }
 
 pub fn button_width(game: &mut Game, label: &str, kind: Kind) -> f32 {
@@ -136,7 +155,9 @@ pub fn button(game: &mut Game, key: impl Hash, at: At, label: &str, kind: Kind) 
     let rect = box_at(game, at, width);
     let key = ("button", super::pointer::id(key));
     game.ui.touch(key, rect);
-    let is_clicked = button_in(game, key, rect, label, kind);
+    let is_entered = game.ui.control(key, rect, false) == Act::Press;
+    let is_clicked = button_in(game, key, rect, label, kind) || is_entered;
+    game.focus_ring(key, rect, 10.0 * game.u.px(1.0), RING_GAP, DARK);
     if is_clicked {
         game.ui.play(Cue::Select);
     }
@@ -200,25 +221,30 @@ pub fn icon_button(game: &mut Game, key: impl Hash, at: At, icon: &'static str, 
     let area = Rect::centered(rect.cx(), rect.cy(), height * icon.ratio(), height);
     game.canvas.image_with(&icon, area, [0.0, 0.0, 1.0, 1.0], 0.0, ink);
     game.canvas.restore();
-    game.ui.is_clicked(rect)
+    game.focus_ring(key, rect, radius, RING_GAP, DARK);
+    let is_entered = game.ui.control(key, rect, false) == Act::Press;
+    game.ui.is_clicked(rect) || is_entered
 }
 
 /// Returns whether it was flipped.
 pub fn toggle(game: &mut Game, key: impl Hash, at: At, is_on: bool) -> bool {
     let (width, height) = (game.u.vh(5.4), game.u.vh(3.0));
     let rect = Rect::new(at.right - width, at.cy - height / 2.0, width, height);
-    let on = game.ui.fade(("toggle", super::pointer::id(key)), is_on, 250.0, SWIFT);
+    let key = ("toggle", super::pointer::id(key));
+    let on = game.ui.fade(key, is_on, 250.0, SWIFT);
     game.canvas.round_rect(rect, height / 2.0, Color::rgb(0xDCDCDC).mix(DARK, on));
     let radius = game.u.vh(1.15);
     let x = rect.x + game.u.vh(0.35) + radius + (width - game.u.vh(3.0)) * on;
     let knob = Rect::centered(x, rect.cy() + game.u.px(1.0), radius * 2.0, radius * 2.0);
     game.canvas.shadow(knob, radius, 3.0 * game.u.px(1.0), Color::rgb(0).alpha(0.25));
     game.canvas.circle(x, rect.cy(), radius, WHITE);
-    is_flipped(game, rect, is_on)
+    is_flipped(game, key, rect, height / 2.0, is_on)
 }
 
-fn is_flipped(game: &mut Game, rect: Rect, is_on: bool) -> bool {
-    let is_flipped = game.ui.is_clicked(rect);
+fn is_flipped(game: &mut Game, key: impl Hash + Copy, rect: Rect, radius: f32, is_on: bool) -> bool {
+    game.focus_ring(key, rect, radius, SWITCH_GAP, DARK);
+    let is_entered = game.ui.control(key, rect, false) == Act::Press;
+    let is_flipped = game.ui.is_clicked(rect) || is_entered;
     if is_flipped {
         game.ui.play(Cue::switch(!is_on));
     }
@@ -287,6 +313,9 @@ pub fn range(game: &mut Game, key: impl Hash + Copy, at: At, value: f32, range: 
     if turned != 0.0 {
         changed = Some(snap(value + turned.signum() * range.notch));
     }
+    if let Act::Step(step) = game.ui.control(("range", key), track, true) {
+        changed = Some(snap(value + f32::from(step) * range.notch));
+    }
     let changed = changed.map(tidy).filter(|changed| *changed != value);
     if changed.is_some() {
         game.ui.play(Cue::Move);
@@ -303,7 +332,8 @@ pub fn chip(game: &mut Game, key: impl Hash, x: f32, cy: f32, label: &str, dot: 
     let width = game.u.vw(2.5) + dot_size + label_width;
     let height = game.u.vh(4.2);
     let rect = Rect::new(x, cy - height / 2.0, width, height);
-    let on = game.ui.fade(("chip", super::pointer::id(key)), is_on, 200.0, EASE);
+    let key = ("chip", super::pointer::id(key));
+    let on = game.ui.fade(key, is_on, 200.0, EASE);
     game.canvas.round_rect(rect, 10.0 * px, PAPER.mix(DARK, on));
     game.canvas.border(rect, 10.0 * px, px, LINE.mix(DARK, on));
     game.canvas.circle(x + game.u.vw(1.0) + dot_size / 2.0, cy, dot_size / 2.0, dot);
@@ -312,5 +342,5 @@ pub fn chip(game: &mut Game, key: impl Hash, x: f32, cy: f32, label: &str, dot: 
     if is_on {
         game.canvas.rect(Rect::new(left, cy - px, label_width, 1.5 * px), WHITE);
     }
-    (width, is_flipped(game, rect, is_on))
+    (width, is_flipped(game, key, rect, 10.0 * px, is_on))
 }

@@ -21,7 +21,7 @@ pub fn slider(canvas: &mut Canvas, ui: &mut Ui, key: impl Hash + Copy, rect: Rec
     if value > 0.0 {
         canvas.round_rect(Rect { w: rect.w * value, ..track }, line / 2.0, INK);
     }
-    let is_shown = ui.is_hot(hit) || ui.is_dragging(key);
+    let is_shown = ui.is_hot(hit) || ui.is_dragging(key) || ui.is_focused(key);
     let size = ui.fade(("thumb", super::pointer::id(key)), is_shown, 250.0, POP);
     if size > 0.01 {
         let radius = thumb / 2.0 * size;

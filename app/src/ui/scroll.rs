@@ -6,6 +6,8 @@ use std::hash::Hash;
 
 const NOTCH_PX: f32 = 100.0;
 const EASE_MS: f64 = 60.0;
+/// Around what the keys move to, for its outline
+const FOCUS_ROOM: f32 = 8.0;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Scroll {
@@ -26,6 +28,12 @@ impl Scroll {
     /// Clip to the area and return the top of its content. Ends with `end`.
     pub fn begin(&mut self, canvas: &mut Canvas, ui: &mut Ui, area: Rect, content: f32) -> f32 {
         let limit = (content - area.h).max(0.0);
+        if !ui.is_covered()
+            && let Some(rect) = ui.focus.take_moved()
+        {
+            let top = (area.y - self.offset).round();
+            self.reveal(rect.y - top - FOCUS_ROOM, rect.bottom() - top + FOCUS_ROOM, area.h);
+        }
         self.target = self.target.clamp(0.0, limit);
         let elapsed = (ui.now - self.last_ms).clamp(0.0, 100.0);
         self.last_ms = ui.now;

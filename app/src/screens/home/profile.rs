@@ -135,21 +135,24 @@ impl Profile {
         write_shadow(game, &label, x, cy, &style, shade);
         game.write(&label, x, cy, &style.color(WHITE.alpha(1.0 - 0.3 * hover)));
         game.canvas.restore();
-        if self.is_mine && game.ui.is_picked("alias", area, Cue::Select) {
+        game.focus_ring("alias", area, 4.0 * u.px(1.0), page::FOCUS_GAP, WHITE);
+        if self.is_mine && game.ui.is_chosen("alias", area, Cue::Select) {
             self.offered = person.owned_alias.iter().copied().filter(|i| *i < names.len()).collect();
             let question = Question {
                 title: game.lang.get("alias_select").to_owned(),
                 buttons: vec!["OK".into(), game.lang.get("cancel").to_owned()],
                 choices: self.offered.iter().map(|i| names[*i].clone()).collect(),
-                chosen: self.offered.iter().position(|i| *i == alias).unwrap_or(0),
+                chosen: self.offered.iter().position(|i| *i == alias),
                 ..Default::default()
             };
             game.dialog.ask(game.now, "alias", question);
         }
         if let Some(answer) = game.dialog.take("alias")
             && answer.button == Some(0)
-            && let Some(alias) = self.offered.get(answer.choice).copied()
+            && let Some(chosen) = answer.choice.and_then(|i| self.offered.get(i).copied())
+            && chosen != alias
         {
+            let alias = chosen;
             self.alias = Some(alias);
             game.client.send(move |link| {
                 let _ = link.put_json("/profile/alias", &json!({ "value": alias.to_string() }));
@@ -247,7 +250,8 @@ impl Profile {
                 game.icon(icon, rect.cx(), rect.cy(), u.vw(1.5), WHITE.alpha(hover));
             }
             game.canvas.restore();
-            if game.ui.is_picked(("banner", *index), rect, Cue::Select) {
+            game.focus_ring(("banner", *index), rect, radius, page::FOCUS_GAP, WHITE);
+            if game.ui.is_chosen(("banner", *index), rect, Cue::Select) {
                 flipped = Some(*index);
             }
         }
@@ -520,7 +524,8 @@ impl View for Profile {
         let glass = self.glass_picture(game, &person);
         for (i, ((icon, title), area)) in titles.into_iter().zip(areas).enumerate() {
             is_on_card |= game.ui.is_over(area);
-            if !is_visible(&area) {
+            // The keys reach the banners from anywhere on the page
+            if !is_visible(&area) && !(i == 1 && self.is_mine) {
                 continue;
             }
             if let Some(image) = &glass {
